@@ -1,9 +1,78 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sun, 29 Nov 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Mon, 30 Nov 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Put Servers on Their Own Network Behind OPNsense</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/put-servers-on-their-own-network-behind-opnsense/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/put-servers-on-their-own-network-behind-opnsense/</guid>
+<item><title>The Label Trap: Why Your Service Has No Endpoints</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/the-label-trap-why-your-service-has-no-endpoints/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/the-label-trap-why-your-service-has-no-endpoints/</guid>
+<pubDate>Mon, 30 Nov 2026 12:30:00 -0500</pubDate><description>Stop copying YAML blindly. Learn how Kubernetes objects chain together via labels and selectors, and use kubectl commands to debug the most common deployment failure.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>kubernetes</category><category>kubectl</category><category>debugging</category><category>labels</category><category>services</category><category>homelab</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most new homelab operators size their cluster for the apps they want to run today. That is the trap. A Deployment looks correct in a README, it applies without error, and the pod appears healthy. Nothing about it looks wrong until you try to reach the app from outside the cluster, and the request fails with no error anywhere obvious.</p>
+<p>The book <em>Kubernetes Without the Overwhelm</em> opens its first chapter with exactly this, under a heading that sums it up: <em>learn the chain</em>. This post covers the object chain behind every app, how labels connect them, and the exact <code>kubectl</code> commands to find where the link is missing.</p>
+<p>One caveat, straight from the book: this is general guidance for running apps in Kubernetes. Your specific application may require different resources or configurations, so check the documentation for that app, and ask a community forum if anything looks off.</p>
+<h2 id="the-rule-objects-point-by-name-or-label">The rule: objects point by name or label</h2>
+<p>The core idea of Kubernetes is that every object has exactly one job and points at the next one. You almost never create pods directly. You create a Deployment, and the Deployment creates a ReplicaSet, which creates pods. If a pod dies, or the node under it dies, the ReplicaSet notices the count is short and creates a replacement somewhere else. That is the control loop in its simplest form.</p>
+<p>The chain of objects behind one app works like this: a Deployment keeps a ReplicaSet at the right size, the ReplicaSet keeps pods running, a Service gives the pods one stable address by matching their labels, an Ingress maps a hostname to the Service, and a PersistentVolumeClaim asks for storage that the pod mounts.</p>
+<div class="table"><table><thead><tr><th>Object</th><th>Its one job</th></tr></thead><tbody><tr><td>Pod</td><td>One or more containers that share a network address and volumes; the unit the scheduler places</td></tr><tr><td>Deployment</td><td>Keeps N identical, replaceable pods running and rolls out new versions gradually</td></tr><tr><td>Service</td><td>A stable virtual IP and DNS name in front of a set of pods, chosen by labels</td></tr><tr><td>Ingress</td><td>Routes HTTP(S) by hostname and path to Services, through an ingress controller</td></tr></tbody></table></div>
+<h2 id="the-trap-waiting-for-the-pod-to-tell-you">The trap: waiting for the pod to tell you</h2>
+<p>The usual way people find out a Service is broken is that they get a connection refused error. The book's answer is to check the labels instead. Objects do not reference pods by name, because pod names change every time one is replaced. They use labels (key-value pairs on the object) and selectors (queries over labels).</p>
+<p>If the Service selector and the pod labels do not match exactly, the Service has no endpoints and every request fails. A typo in a label is the most common reason a freshly deployed app "does not work". The <code>app.kubernetes.io/name</code> key is one of the recommended labels in the Kubernetes documentation; any consistent scheme works, but use one scheme everywhere.</p>
+<p>You can see this chain in action with a simple test app. The book provides a complete example for the <code>traefik/whoami</code> image, which prints details of each request. Notice how the Deployment template sets the label, and the Service selector matches it exactly.</p>
+<pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whoami
+  namespace: whoami
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whoami
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whoami
+    spec:
+      containers:
+        - name: whoami
+          image: traefik/whoami
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whoami
+  namespace: whoami
+spec:
+  selector:
+    app.kubernetes.io/name: whoami
+  ports:
+    - port: 80
+      targetPort: 80</code></pre>
+<p>If you change the label in the Deployment but forget to update the Service, or vice versa, the chain breaks. The pod runs fine, but the Service has nothing to route to. You cannot fix this by restarting the pod; you must fix the YAML so the selector matches the label.</p>
+<h2 id="the-fix-follow-the-chain-with-kubectl">The fix: follow the chain with kubectl</h2>
+<p>You do not need to guess which object is failing. Kubernetes provides a small set of commands that answer almost every question about the state of your cluster. Once you see how they connect, the rest are variations on the same idea.</p>
+<p>Start by checking what is running and where it is ready. Use <code>get pods</code> with the <code>-n NS</code> flag to target the correct namespace. The book notes this answers: "What is running, where, and is it ready?".</p>
+<pre><code>kubectl get pods -n NS</code></pre>
+<p>If a pod is not running, or if you suspect the Service is not finding it, use <code>describe</code>. This command shows the events at the bottom of the output, which often contain the reason for failure. The book notes this answers: "Why is it not running?".</p>
+<pre><code>kubectl describe pod NAME -n NS</code></pre>
+<p>To see what your application is actually doing, check its logs. Use <code>--previous</code> if you suspect a crash loop and want to see the output from the last container instance before it restarted. The book notes this answers: "What did the app print?".</p>
+<pre><code>kubectl logs NAME -n NS</code></pre>
+<p>When you are editing files, never just apply them blindly. Run <code>diff</code> first to see exactly what changes will be made. This prevents accidental deletions or misconfigurations. The book advises: "Run it before every apply".</p>
+<pre><code>kubectl diff -f file.yaml</code></pre>
+<p>Once you are sure the YAML is correct, apply it. The API server works out what to change based on the desired state in your file. The book states this command creates or updates the objects in a file.</p>
+<pre><code>kubectl apply -f file.yaml</code></pre>
+<p>If you want to see all the objects for your app at once, use <code>get</code> with multiple resource types. This confirms that the Deployment, Service, and Ingress all exist in the correct namespace. The book provides this specific command to check the status of these four object types together.</p>
+<pre><code>kubectl get deploy,pods,svc,ingress -n whoami</code></pre>
+<h2 id="namespaces-keep-things-readable">Namespaces keep things readable</h2>
+<p>Namespaces split the cluster into named areas. The book recommends giving each of your apps its own namespace too. It keeps <code>kubectl get</code> output readable, lets you delete an app and everything with it in one command, and is the boundary NetworkPolicies and resource quotas work on.</p>
+<p>Create a namespace for your app before deploying anything else. Then run commands with the <code>-n</code> flag to target that specific area. You can also view every namespace in the cluster using the <code>-A</code> flag. The book provides these exact commands for managing namespaces.</p>
+<pre><code>kubectl create namespace whoami
+kubectl get pods -n whoami
+kubectl get pods -A          # every namespace</code></pre>
+<h2 id="checklist">Checklist</h2>
+<ul><li>[ ] Verify your Deployment template has a label under <code>metadata.labels</code>.</li><li>[ ] Verify your Service selector matches that label exactly under <code>spec.selector</code>.</li><li>[ ] Run <code>kubectl get pods -n NS</code> to confirm pods are in the Ready state.</li><li>[ ] Run <code>kubectl describe pod NAME -n NS</code> if a pod is stuck in Pending or Error.</li><li>[ ] Run <code>kubectl logs NAME -n NS</code> to check application output for clues.</li><li>[ ] Use <code>kubectl diff -f file.yaml</code> before applying any new configuration.</li><li>[ ] Apply changes with <code>kubectl apply -f file.yaml</code> rather than imperative commands.</li><li>[ ] Keep your YAML files in version control, not just in your terminal history.</li></ul><p><a href="https://payhip.com/b/uyY03">Go deeper: Kubernetes Without the Overwhelm</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Put Servers on Their Own Network Behind OPNsense</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/put-servers-on-their-own-network-behind-opnsense/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/put-servers-on-their-own-network-behind-opnsense/</guid>
 <pubDate>Sun, 29 Nov 2026 12:30:00 -0500</pubDate><description>Isolate your servers from the house LAN using a dedicated bridge, route them through the firewall, and add a fallback gateway to ensure availability when the firewall VM is down.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>homelab</category><category>opnsense</category><category>proxmox</category><category>networking</category><category>security</category><category>high-availability</category>
@@ -956,28 +1025,5 @@ echo "VERSION_CODE=$CODE" &gt;&gt; "$GITHUB_ENV"</code></pre>
 <h2 id="good-to-know">Good to know</h2>
 <ul><li><strong>Price:</strong> free to start, with no paywalls on your story and no subscriptions.</li><li><strong>Ads:</strong> ads help keep the game free, and you control your ad preferences. The Play listing marks it as containing ads.</li><li><strong>In-app purchases:</strong> none.</li><li><strong>Platforms:</strong> Android first, with iOS planned for later.</li><li><strong>Category and rating:</strong> Role Playing, rated Everyone.</li></ul>
 <h2 id="is-it-for-you">Is it for you?</h2>
-<ul><li>You love D&amp;D-style games but cannot always get a group or a Dungeon Master together.</li><li>You want a story game that works offline, on a plane or at a cabin.</li><li>You want your solo adventures to stay on your device.</li><li>You sometimes have friends around and want everyone on one shared map.</li></ul><p><a href="https://github.com/chartmann1590/arcane-dark/releases/tag/direct-7">Get Arcane Dark for Android</a></p>]]></content:encoded></item><item><title>Database inside a VM? Dump it before the backup</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/database-inside-a-vm-dump-it-before-the-backup/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/database-inside-a-vm-dump-it-before-the-backup/</guid>
-<pubDate>Tue, 10 Nov 2026 12:30:00 -0500</pubDate><description>Your VM backup has a database inside. The trap is trusting the VM backup alone for an application with a database.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/2026-11-10.jpg" type="image/jpeg" length="0"/>
-<category>proxmox</category><category>database backup</category><category>vm backup</category><category>immich</category><category>vaultwarden</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/2026-11-10.jpg" alt=""></p><p>Your VM backup has a database inside. The trap is trusting the VM backup alone for an application with a database. The backup captures the state of the VM's disk at a moment in time. With the guest agent installed, snapshot mode flushes the filesystem, which is usually enough. Usually is not a word the book likes in a backup chapter.</p>
-<p>The book covers this under the heading "Backing Up the Things Proxmox Can't See." A whole-VM backup of Home Assistant is a perfect copy of the VM. It is also 32 GB to move around when all you wanted was yesterday's automations, and it does not help when you want to move Home Assistant to a different machine entirely. The same goes for OPNsense: the VM is replaceable, the config is not. And inside your Docker guests there are databases that do not like being copied mid-write. Each of these wants its own, smaller, application-level backup on top of the VM backup.</p>
-<h2 id="the-trap-trusting-the-snapshot">The trap: trusting the snapshot</h2>
-<p>The trap is the belief that a Proxmox snapshot captures a consistent state. The book notes that the guest agent installed on the VM flushes the filesystem, which is usually enough. Usually is not enough when a database is mid-write. A transaction can be half-applied to the log files, leading to corruption on restore. The fix is to run a database dump a few minutes before the Proxmox backup so the VM backup contains a consistent copy even if the live files were mid-write.</p>
-<h2 id="the-fix-dump-the-database-before-the-backup">The fix: dump the database before the backup</h2>
-<p>For any guest running Postgres, MariaDB or SQLite under Docker, add a dump to the inventory. The dump runs a few minutes before the Proxmox backup, lands on the guest's disk, and gets picked up by the backup like any other file. The VM backup then contains a consistent dump even if the live database files were mid-write.</p>
-<p>Immich's own documentation gives the exact command, and it is the one the book recommends:</p>
-<p>docker exec -t immich_postgres \ pg_dumpall --clean --if-exists --username=postgres \ | zstd &gt; /srv/backup/immich-db-$(date +%F).sql.zst</p>
-<p>find /srv/backup -name 'immich-db-*' -mtime +14 -delete</p>
-<p>For Vaultwarden, stop the container or use SQLite's own .backup command against the live file; a plain cp of a busy SQLite database can land between pages. For Nextcloud, turn on maintenance mode, dump the database, turn it off. All three are a few lines in a script on a systemd timer at 02:00, half an hour ahead of the 02:30 backup job.</p>
-<h2 id="the-fix-backup-the-firewall-config-separately">The fix: backup the firewall config separately</h2>
-<p>OPNsense keeps its entire state in one file, /conf/config.xml, and it offers to back that file up for you. System, then Configuration, then Backups. Download gives you the file now. Tick Encrypt this configuration file and set a password; the file contains every secret the firewall knows, including VPN keys and the admin password hash.</p>
-<p>Google Drive and Nextcloud backup are built in on that same page: the firewall uploads the config whenever it changes. Nextcloud is the better fit if you self-host it (the book covers the setup); a dedicated Nextcloud user with one shared folder is enough. The os-git-backup plugin pushes every configuration change as a commit to a Git repository you host. Every change becomes a diff you can read, which is worth more than it sounds when a rule you do not remember writing starts blocking something.</p>
-<p>You also keep OPNsense in the weekly vzdump job. A restore from the VM backup is the quickest way back if the VM breaks. A restore from config.xml onto a fresh install is the way back if the hardware changes: install OPNsense, assign the interfaces, then System, then Configuration, then Backups, then Restore. The one thing to know in advance is interface names. A new VM with different NIC order will not match vtnet0 and vtnet1 in the file, and you will reassign interfaces at the console before the GUI comes back.</p>
-<h2 id="the-fix-back-up-the-host-config">The fix: back up the host config</h2>
-<p>The nodes are the one thing nothing above protects. /etc/pve holds every guest config, the storage definitions, the backup jobs, user accounts and the cluster configuration; /etc/network/interfaces holds the bridges and VLANs that took an afternoon to get right. Chapter 3 shows the proxmox-backup-client command that sends both to PBS nightly. If you are not running PBS, a tarball to the NAS does the job:</p>
-<p>tar czf /mnt/pve/nas-backup/host-$(hostname)-$(date +%F).tgz \ /etc/pve /etc/network/interfaces /etc/hosts /etc/vzdump.conf /etc/apt</p>
-<p>Add the output of pvesm status, zpool status and lsblk -f to a text file next to it. On a rebuild, those three listings answer every "what was that storage called?" question.</p>
-<h2 id="checklist-beyond-proxmox">Checklist: beyond Proxmox</h2>
-<p>☐   Home Assistant automatic daily backups on, encrypted, emergency kit saved ☐   HA backups going to at least one location other than its own disk (NAS or B2) ☐   OPNsense config.xml backed up on change to Nextcloud, Google Drive or Git, plus an encrypted download after big changes ☐   A database dump before the backup window for every guest with a database ☐   The nodes' /etc/pve and network config backed up nightly ☐   A text file of storage, pool and disk layouts kept with the host backup</p><p><a href="https://payhip.com/b/1iHXQ">Go deeper: Never Lose Your Data</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>You love D&amp;D-style games but cannot always get a group or a Dungeon Master together.</li><li>You want a story game that works offline, on a plane or at a cabin.</li><li>You want your solo adventures to stay on your device.</li><li>You sometimes have friends around and want everyone on one shared map.</li></ul><p><a href="https://github.com/chartmann1590/arcane-dark/releases/tag/direct-7">Get Arcane Dark for Android</a></p>]]></content:encoded></item>
 </channel></rss>
