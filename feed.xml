@@ -1,9 +1,68 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Tue, 01 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Wed, 02 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Home IP or VPN? Choose egress per service</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/home-ip-or-vpn-choose-egress-per-service/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/home-ip-or-vpn-choose-egress-per-service/</guid>
+<item><title>Reach Your Home AI Server from Android with Ollama and Tailscale</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/reach-your-home-ai-server-from-android-with-ollama-and/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/reach-your-home-ai-server-from-android-with-ollama-and/</guid>
+<pubDate>Wed, 02 Dec 2026 12:30:00 -0500</pubDate><description>Most developers assume that because their phone and server sit on the same Wi-Fi, connectivity is automatic.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>homelab</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most developers assume that because their phone and server sit on the same Wi-Fi, connectivity is automatic. That is the trap. Ollama binds to 127.0.0.1 by default, meaning only programs running directly on the server itself can reach it. If you do not explicitly configure the host binding, your Android app will fail to connect, leaving you with a powerful local GPU that remains invisible to your phone.</p>
+<p>The book opens its homelab chapter with this exact configuration hurdle: Ollama’s FAQ is clear about the default binding. You have two good ways to let the phone in. One option binds to the network interface; the other keeps Ollama on localhost and lets Tailscale Serve front it. This post covers the setup rules, how to prove connectivity with curl, and the Kotlin backend needed to stream replies into your app.</p>
+<p>One caveat, straight from the book: the Ollama API needs no key. The documentation examples are plain curl calls with no credentials. Anyone who can reach port 11434 can use your models and your GPU, and can pull or delete models through the same API. Never forward that port on your router to the internet. Use the LAN at home and Tailscale away from it.</p>
+<h2 id="the-trap-assuming-localhost-is-reachable">The trap: assuming localhost is reachable</h2>
+<p>The usual way people find out their setup is broken is that the app throws a connection refused error. The book’s answer is to make the server reachable on purpose. You have two distinct paths depending on whether you are at home or away.</p>
+<p>Option A is to bind to the network. On Linux, where Ollama runs as a systemd service, the FAQ’s method uses an override file. You run the following commands:</p>
+<pre><code>sudo systemctl edit ollama.service
+# add these two lines in the editor, then save:
+#   [Service]
+#   Environment="OLLAMA_HOST=0.0.0.0:11434"
+sudo systemctl daemon-reload
+sudo systemctl restart ollama</code></pre>
+<p>Now any device that can reach the server’s address can use the API. On a home network, this means every device on that network.</p>
+<p>Option B is to keep Ollama on localhost and let Tailscale Serve front it. Tailscale Serve proxies a local port to other devices in your tailnet over HTTPS. Its documentation shows the pattern with a web server on 127.0.0.1:3000; the same works for Ollama’s port. On the Ollama server, you run:</p>
+<pre><code># On the Ollama server (Tailscale installed, HTTPS enabled)
+tailscale serve 11434
+# Serve prints the URL, for example https://ollama-box.your-tailnet.ts.net</code></pre>
+<p>Ollama never listens on the LAN at all. The phone connects with a real certificate, and only devices in your tailnet can reach it. Tailscale issues those certificates for your tailnet’s ts.net name.</p>
+<h2 id="the-trap-ignoring-android-s-cleartext-restrictions">The trap: ignoring Android’s cleartext restrictions</h2>
+<p>Even if the server is reachable, your app may still fail to connect. Since Android 9 (API level 28), cleartext HTTP is disabled by default. A plain ` request from an app targeting a current API level fails until you opt in. You have three choices here, and the book advises picking the narrowest rule that works.</p>
+<p>The best option is HTTPS. With Tailscale Serve in front, the URL is ` and no configuration is needed.</p>
+<p>If you stick with LAN HTTP, allow cleartext only for known hosts. If your app talks to a fixed address, configure it like this:</p>
+<pre><code>&lt;!-- res/xml/network_security_config.xml --&gt;
+&lt;network-security-config&gt;
+    &lt;base-config cleartextTrafficPermitted="false" /&gt;
+    &lt;domain-config cleartextTrafficPermitted="true"&gt;
+        &lt;domain includeSubdomains="false"&gt;ollama.home.arpa&lt;/domain&gt;
+    &lt;/domain-config&gt;
+&lt;/network-security-config&gt;
+
+&lt;!-- AndroidManifest.xml --&gt;
+&lt;application
+    android:networkSecurityConfig="@xml/network_security_config"
+    ... &gt;</code></pre>
+<p>When users type any address, a general client cannot know the server’s address at build time. In that case, <code>ollama-android-client</code> allows cleartext in <code>base-config</code>. The documentation calls this configuration insecure and says to avoid it whenever possible. If your app needs it, keep it, say so in your privacy policy, and nudge users toward HTTPS in your setup screen.</p>
+<h2 id="the-trap-treating-the-stream-as-a-single-response">The trap: treating the stream as a single response</h2>
+<p>Ollama’s <code>/api/chat</code> is a streaming endpoint by default. The reply arrives as a series of JSON objects, one per line. If you treat the response as a single block, you will either hang waiting for an end-of-stream marker that never comes in the way you expect, or you will miss the final statistics.</p>
+<p>Each line is a complete JSON object with a message containing the next piece of content and <code>"done": false</code>. The final object has <code>"done": true</code> and adds statistics such as <code>total_duration</code>, <code>eval_count</code> (tokens generated), and <code>eval_duration</code> (nanoseconds). Thinking-capable models also send a <code>thinking</code> field alongside content. If something goes wrong after the stream has started, the errors page says the server sends an object with an <code>error</code> field in the same stream. The HTTP status stays 200 because the response has already begun.</p>
+<p>You must prove connectivity before writing Kotlin code. From a laptop on the same network or tailnet, list the models and send one chat:</p>
+<pre><code>curl http://192.168.1.50:11434/api/tags
+curl http://192.168.1.50:11434/api/chat -d '{
+  "model": "gemma3",
+  "messages": [{ "role": "user", "content": "Say hi in five words." }]
+}'</code></pre>
+<p>Pull the model first on the server (<code>ollama pull </code>) if it is not in the tags list. The model names here are examples; use the ones your server has.</p>
+<h2 id="the-trap-underestimating-startup-latency">The trap: underestimating startup latency</h2>
+<p>A server that has to load a large model into GPU memory before the first token can take a while to say anything. OkHttp’s default read timeout is too short for that. If you do not adjust timeouts, your app will time out during the initial generation phase, even if subsequent tokens arrive quickly.</p>
+<p><code>ollama-android-client</code> builds a per-request client from a user setting (<code>requestTimeoutSeconds</code> in its <code>UiPreferences</code>) in <code>data/api/OllamaStreamingService.kt</code>:</p>
+<pre><code>val client = okHttpClient.newBuilder()
+    .connectTimeout(timeoutSecs, TimeUnit.SECONDS)
+    .readTimeout(timeoutSecs, TimeUnit.SECONDS)
+    .writeTimeout(timeoutSecs, TimeUnit.SECONDS)
+    .build()</code></pre>
+<p><code>newBuilder()</code> shares the connection pool and dispatcher with the original client, so this is cheap. Expose the timeout in settings; users with slow first loads will thank you. Note that Ollama keeps a model in memory for a while after a request (the API reference gives a default <code>keep_alive</code> of five minutes) so the next message starts fast. The <code>keep_alive</code> field on <code>/api/chat</code> changes that per request, and the <code>OLLAMA_KEEP_ALIVE</code> environment variable changes the server default.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Override Ollama’s systemd service to bind <code>0.0.0.0:11434</code> or use Tailscale Serve for HTTPS.</li><li>Verify connectivity with `curl before touching Android code.</li><li>Configure <code>network_security_config.xml</code> to permit cleartext only for known LAN hosts, or prefer HTTPS via Tailscale.</li><li>Parse the streaming <code>/api/chat</code> response line by line, checking for <code>"done": true</code> and <code>"error"</code> fields.</li><li>Set OkHttp timeouts (<code>connectTimeout</code>, <code>readTimeout</code>, <code>writeTimeout</code>) to accommodate slow GPU model loading.</li><li>Normalize user input URLs to strip <code>/api/</code> paths and ensure a trailing slash before passing them to Retrofit.</li><li>Check availability via <code>/api/tags</code> on the first run, suggesting <code>ollama pull </code> if the model is missing.</li></ul><p><a href="https://payhip.com/b/J9jlp">Go deeper: On-Device AI for Android</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Home IP or VPN? Choose egress per service</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/home-ip-or-vpn-choose-egress-per-service/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/home-ip-or-vpn-choose-egress-per-service/</guid>
 <pubDate>Tue, 01 Dec 2026 12:30:00 -0500</pubDate><description>Learn which services must exit via your residential IP and which belong on a VPN, then verify each container&#x27;s actual egress point using policy-based routing.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>homelab</category><category>vpn</category><category>opnsense</category><category>networking</category><category>containers</category><category>security</category>
@@ -991,27 +1050,5 @@ CODE=$(date -u +'%y%j%H%M')
 echo "VERSION_CODE=$CODE" &gt;&gt; "$GITHUB_ENV"</code></pre>
 <p>This code calculates the version code based on the current UTC date and time. The format is yy (year), j (day of year), H (hour), M (minute). This ensures that every build gets a unique number based on when it was built. Since the date and time always increase, the version code will never decrease or repeat. This is the safest way to generate version codes in CI, as described in the book.</p>
 <h2 id="checklist-chapter-2">Checklist: Chapter 2</h2>
-<p>☐    compileSdk on the newest stable level; targetSdk meets this year's requirement (API 36 at the time of writing) ☐    Target level raised in spring on a branch, tested against the behavior-changes page ☐    Extension requested in Play Console only if you truly cannot make August 31 ☐    Version code passed in from CI, always increasing, below 2100000000 ☐    Highest version code per app known, across phone and Wear bundles</p><p><a href="https://payhip.com/b/YcoD4">Go deeper: Pass Google Play Review</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Path: build a daily Bible study habit with gentle streaks</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/path-daily-bible-study-android-app/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/path-daily-bible-study-android-app/</guid>
-<pubDate>Thu, 12 Nov 2026 12:30:00 -0500</pubDate><description>Path is a calm Android Bible study app with reading plans, gentle streaks, highlights and notes stored on your device, offline reading and text-to-speech.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/app-com.biblereadingpath.app.jpg" type="image/jpeg" length="0"/>
-<category>android</category><category>bible</category><category>reading</category><category>habits</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/app-com.biblereadingpath.app.jpg" alt=""></p><p>Starting a Bible reading plan is easy. Day twelve is where most people slip. A missed day turns into a missed week, and the plan quietly stops. Path is a Bible study app designed around that problem: steady, achievable daily reading, with encouragement that nudges instead of nags, and nothing on screen competing for your attention.</p>
-<h2 id="what-it-does">What it does</h2>
-<ul><li><strong>Daily study plans:</strong> read the Bible in order, focus on specific books, follow topic-based studies such as faith, anxiety and forgiveness, or use devotional-style plans with reflection prompts.</li><li><strong>Your own pace:</strong> customize how much you read each day.</li><li><strong>Progress tracking:</strong> a visual dashboard, daily streaks and non-pushy motivation messages.</li><li><strong>Highlights and notes:</strong> highlight favorite verses and write personal notes linked to passages.</li><li><strong>Verse of the Day,</strong> easy to share with friends.</li><li><strong>Offline reading:</strong> download translations and study without an internet connection.</li><li><strong>Text-to-speech:</strong> listen to your daily reading at an adjustable speed.</li></ul>
-<h2 id="picking-a-plan">Picking a plan</h2>
-<p>The plan types suit different goals:</p>
-<div class="table"><table><thead><tr><th>Plan type</th><th>Good when you want to</th></tr></thead><tbody><tr><td>Sequential</td><td>Read the whole Bible in order</td></tr><tr><td>Book-based</td><td>Go deep on one book at a time</td></tr><tr><td>Topic-based</td><td>Study a theme like faith, anxiety or forgiveness</td></tr><tr><td>Devotional-style</td><td>Read a shorter passage and reflect with prompts</td></tr></tbody></table></div>
-<p>Whichever you choose, set the daily pace to something you can keep on a busy day. A smaller daily amount you actually finish usually beats an ambitious plan you abandon.</p>
-<h2 id="streaks-without-pressure">Streaks without pressure</h2>
-<p>Habit apps often motivate with guilt. Path describes its approach as gentle: streaks with gentle encouragement and motivation messages that are deliberately non-pushy. The progress dashboard shows how far you have come, which is often the best reason to keep going.</p>
-<h2 id="notes-that-stay-yours">Notes that stay yours</h2>
-<p>As you read, you can highlight verses and write notes tied to the passage they belong to. The listing says all of that data is stored securely on your device, and you can export your notes at any time, so your study history is not locked inside the app.</p>
-<h2 id="reading-anywhere">Reading anywhere</h2>
-<p>After the initial setup, Path works completely offline. Download the translations you want and your daily study needs no internet at all. On a commute, or any time reading is not practical, the text-to-speech feature reads the passage aloud, and you can adjust the playback speed.</p>
-<h2 id="a-simple-routine">A simple routine</h2>
-<ol><li>Open Path and read the Verse of the Day.</li><li>Do today's portion of your plan, or listen to it.</li><li>Highlight anything that stands out and add a short note.</li><li>Glance at your progress, then close the app and get on with your day.</li></ol>
-<h2 id="good-to-know">Good to know</h2>
-<ul><li><strong>Price:</strong> free, with no account required.</li><li><strong>Ads:</strong> the app contains ads.</li><li><strong>In-app purchases:</strong> none are listed.</li><li><strong>Category and rating:</strong> Books &amp; Reference, rated Everyone.</li></ul>
-<h2 id="is-it-for-you">Is it for you?</h2>
-<ul><li>You want to read the Bible daily and keep the habit going.</li><li>You prefer gentle encouragement to pushy reminders.</li><li>You want highlights and notes kept on your device and exportable.</li><li>You like to read offline or listen while doing something else.</li></ul><p><a href="https://github.com/chartmann1590/path/releases/tag/direct-2">Get Path - Daily Bible Study for Android</a></p>]]></content:encoded></item>
+<p>☐    compileSdk on the newest stable level; targetSdk meets this year's requirement (API 36 at the time of writing) ☐    Target level raised in spring on a branch, tested against the behavior-changes page ☐    Extension requested in Play Console only if you truly cannot make August 31 ☐    Version code passed in from CI, always increasing, below 2100000000 ☐    Highest version code per app known, across phone and Wear bundles</p><p><a href="https://payhip.com/b/YcoD4">Go deeper: Pass Google Play Review</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
