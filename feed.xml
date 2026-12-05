@@ -1,9 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Fri, 04 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sat, 05 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Not everything needs a backup: decide on purpose</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/not-everything-needs-a-backup-decide-on-purpose/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/not-everything-needs-a-backup-decide-on-purpose/</guid>
+<item><title>Update Home Assistant one layer at a time</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/update-home-assistant-one-layer-at-a-time/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/update-home-assistant-one-layer-at-a-time/</guid>
+<pubDate>Sat, 05 Dec 2026 12:30:00 -0500</pubDate><description>Replace the risky &quot;Update All&quot; button with a structured monthly routine that updates Core, add-ons, HACS, and OS in sequence, backed by snapshots and backups.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>home assistant</category><category>homelab</category><category>automation</category><category>proxmox</category><category>update routine</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Tapping "Update All" on a Friday night is the trap that turns a quiet evening into a troubleshooting marathon. You see a badge, you click it, and suddenly nothing works because Core, add-ons, and HACS all changed at once. The book warns that updating everything the moment the badge appears is how a Sunday evening turns into no lights. Never updating is how a security fix passes you by and a six-month jump breaks twelve things at once.</p>
+<p>The answer is not to ignore updates, but to follow a routine. Home Assistant ships a release every month and patch releases most weeks. Add-ons, Zigbee2MQTT, Z-Wave JS UI, HACS cards, and the operating system each update on their own clock. The smart move is to wait for the first patch release, read the notes, and update one layer at a time. This post covers the routine, the commands, and the rollback paths that keep your home running.</p>
+<h2 id="read-the-notes-and-wait-for-stability">Read the notes and wait for stability</h2>
+<p>The first step is not clicking buttons, but reading. Home Assistant Core has a monthly release, with the version named after the month (2025.10). Patch releases (.1, .2, …) follow for a few weeks. Each monthly release has a long blog post with a Breaking changes section listing integrations whose behaviour changed. You must open that post and search for the names of integrations you use.</p>
+<p>Settings, then System, then Repairs often already shows what will need attention before you start. The book advises waiting for the .1 or .2 patch unless the release fixes something you need immediately. The first week after a monthly release is where most regressions are found by other people. Waiting turns a pile of changes into a routine rather than a gamble.</p>
+<h2 id="back-up-and-snapshot-before-touching-anything">Back up and snapshot before touching anything</h2>
+<p>Once you have read the notes and chosen your update window, you must secure your state. This happens in a quiet hour when nobody needs the house. You create a backup through the interface: Settings, then System, then Backups, Create backup now, and confirm. Ensure the latest automatic backup is also off-site.</p>
+<p>If you run Proxmox, you must also take a VM snapshot so the whole machine, OS included, can be rolled back in seconds. The command on the Proxmox host for a Home Assistant VM with ID 120 is:</p>
+<pre><code>qm snapshot 120 pre-2025-10-update --description "before HA 2025.10.2"
+qm listsnapshot 120</code></pre>
+<p>This snapshot captures the state before any changes. It is your safety net for the entire process.</p>
+<h2 id="update-core-first-then-check">Update Core first, then check</h2>
+<p>The first layer to update is Home Assistant Core. Go to Settings, then System, then Updates and apply the Core update. Let it restart completely. Once it is back up, do not move on immediately. You must verify stability. Open the Repairs page and the log. Click through the three dashboards to ensure they load correctly. Run one automation by hand to confirm logic holds.</p>
+<p>If something breaks here, you have a Core problem. If everything looks normal, proceed to the next layer. The book emphasizes that updating everything at once makes it nobody's problem when things break; isolating the layer makes it easy to identify the cause.</p>
+<h2 id="update-add-ons-one-by-one-radios-last">Update add-ons one by one, radios last</h2>
+<p>After Core is stable, move to add-ons. You must update them one at a time, with the same check after each. The order matters: Zigbee2MQTT and Z-Wave JS UI should be updated last, and only after reading their changelogs. Add-ons have their own release notes under Settings, then Add-ons, then the add-on, then the Info page, which links to the changelog.</p>
+<p>Zigbee2MQTT major versions (1.x to 2.x) have renamed configuration keys and are not routine updates. If you see a major version, use the Skip button in Settings, then System, then Updates until you have read its migration notes. The badge goes away and the update waits. For other add-ons, install one, check your automations and dashboards, then move to the next.</p>
+<h2 id="update-hacs-os-and-clean-up">Update HACS, OS, and clean up</h2>
+<p>Once all add-ons are current, update HACS cards and integrations. Refresh each dashboard with the browser cache cleared to ensure you are seeing the latest code. If an OS update is waiting, apply it last. The OS updates less often and is the least risky; it reboots the VM. Make sure nothing is mid-pairing before initiating the OS update.</p>
+<p>After a week of normal running, delete the snapshot. Snapshots that live forever slow the VM's disk. Use the following command on the Proxmox host:</p>
+<pre><code>qm delsnapshot 120 pre-2025-10-update</code></pre>
+<h2 id="rollback-paths-when-things-break">Rollback paths when things break</h2>
+<p>If something breaks during the process, do not fix forward at 11 PM. The book provides three ways back, fastest first. If one add-on broke, its page under Settings, then Add-ons has the previous version available through the backup the Supervisor took before updating. You restore from Backups, pick the add-on's backup, and click Restore. This takes two minutes.</p>
+<p>If Core broke, restore the pre-update Home Assistant backup from Settings, then System, then Backups. Choose a partial restore for Core only, which keeps everything else. This takes five minutes. If everything is strange, roll the VM back to the Proxmox snapshot using:</p>
+<pre><code>qm rollback 120 pre-2025-10-update</code></pre>
+<p>This takes thirty seconds, and the house is exactly as it was before step 4. Devices paired during the broken hour are gone with it, which is why nothing should be paired on update day. Note that a Home Assistant restore replaces the configuration, including Zigbee and Z-Wave network data stored inside it. Restore the add-on or Core only when you can, and keep coordinator backups current.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Monthly update hour on the calendar; nothing updated outside it except security fixes</li><li>Release notes' Breaking changes read for every integration in use</li><li>Backup plus Proxmox snapshot before every Core update; snapshot deleted a week later</li><li>Core, then add-ons one at a time, then HACS, then OS, with a check after each</li><li>Auto-update on only for add-ons that do not own a radio</li><li>Backup encryption key stored outside Home Assistant</li><li>Hand-written config in Git, committed before each update</li></ul><p><a href="https://payhip.com/b/eHgh0">Go deeper: Automations That Just Work</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Not everything needs a backup: decide on purpose</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/not-everything-needs-a-backup-decide-on-purpose/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/not-everything-needs-a-backup-decide-on-purpose/</guid>
 <pubDate>Fri, 04 Dec 2026 12:30:00 -0500</pubDate><description>Stop backing up everything. Learn to inventory assets and explicitly exclude rebuildable data to prevent storage bloat and job failures.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>homelab</category><category>backup strategy</category><category>data protection</category><category>automation</category><category>sysadmin</category>
@@ -1008,64 +1039,5 @@ proxy_read_timeout 86400s;</code></pre>
 <h2 id="good-to-know">Good to know</h2>
 <ul><li><strong>Price:</strong> free.</li><li><strong>Ads:</strong> the app contains ads.</li><li><strong>In-app purchases:</strong> none are listed.</li><li><strong>Connection:</strong> verses come from an online Bible tool, so searches need internet access.</li><li><strong>Category and rating:</strong> Lifestyle, rated Everyone.</li></ul>
 <h2 id="is-it-for-you">Is it for you?</h2>
-<ul><li>You often remember a verse's words but not its location.</li><li>You like comparing how different translations phrase the same passage.</li><li>You share verses with friends, family or a study group.</li><li>You want a focused search tool rather than a full reading app.</li></ul><p><a href="https://www.amazon.com/dp/B0BZDSV2NK">Get ScriptureSearch for Android</a></p>]]></content:encoded></item><item><title>remember vs rememberSaveable vs ViewModel: what survives what</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/remember-vs-remembersaveable-vs-viewmodel-what-survives-what/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/remember-vs-remembersaveable-vs-viewmodel-what-survives-what/</guid>
-<pubDate>Fri, 13 Nov 2026 12:30:00 -0500</pubDate><description>Learn which state holder survives rotation, process death, or app closure in Jetpack Compose. Stop losing draft text and scroll positions with the right choice.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/2026-11-13.jpg" type="image/jpeg" length="0"/>
-<category>compose</category><category>android</category><category>state</category><category>viewmodel</category><category>remembersaveable</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/2026-11-13.jpg" alt=""></p><p>Most developers assume that if they declare a variable inside a composable, it will persist as long as the screen is visible. That is the trap. You write <code>var count by remember { mutableStateOf(0) }</code>, expect the counter to hold its value when you rotate the phone or switch dark mode, and then watch it snap back to zero. The issue is not that Compose is broken; it is that you picked a holder that only survives recomposition, while your device performed a configuration change that recreated the entire Activity.</p>
-<p>The book <em>Compose Without the Confusion</em> opens its state chapter with exactly this distinction under the heading "How long does state live?". This post covers the four main holders, what each one survives, and the exact commands or settings you need to use to match your data to the right container.</p>
-<p>One caveat, straight from the book: this guidance applies to standard Android configuration changes and process death. Your specific app architecture may require additional layers, so check the sections on ViewModels and databases if your state needs to survive beyond the screen.</p>
-<h2 id="the-trap-confusing-recomposition-with-configuration-changes">The trap: confusing recomposition with configuration changes</h2>
-<p>The usual way people find out their state is too fragile is that they rotate the phone and see their UI reset. The book explains that <code>remember</code> survives only recomposition. Recomposition happens when Compose needs to redraw a composable because its inputs changed, but the Activity itself remains alive. When you rotate the device, switch dark mode, or change the system language, Android recreates the Activity. This destroys the composition tree entirely.</p>
-<p>If your state is held in <code>remember</code>, it vanishes with the old Activity. You might think adding <code>mutableStateOf</code> fixes it, but writing <code>val count = mutableStateOf(0)</code> without <code>remember</code> means the holder is recreated on every recomposition anyway, resetting the value immediately. You need both an observable holder and a mechanism to keep it across recreations.</p>
-<p>The fix for temporary UI state is <strong>rememberSaveable</strong>. It is <code>remember</code> that also writes the value into the saved instance state. This allows it to survive configuration changes and process death for Bundle-able values like numbers, strings, booleans, and parcelable types.</p>
-<pre><code>var draftName by rememberSaveable { mutableStateOf("") }
-var showDeleteDialog by rememberSaveable { mutableStateOf(false) }</code></pre>
-<p>A good rule of thumb from the book is to use <code>remember</code> or <code>rememberSaveable</code> for UI element state, such as whether a menu is expanded, the scroll position, or a draft in a text field. These values live in the composable and do not need to persist after the app closes.</p>
-<h2 id="the-trap-expecting-viewmodel-to-save-everything">The trap: expecting ViewModel to save everything</h2>
-<p>Many developers move all state into a <code>ViewModel</code>, assuming it will solve all persistence problems. This is partially correct but incomplete. A <code>ViewModel</code> survives configuration changes on its own, meaning your data stays intact when you rotate the phone. However, the book notes that a <code>ViewModel</code> does not survive process death on its own. If the system kills your app while it is in the background, the <code>ViewModel</code> is destroyed along with the Activity.</p>
-<p>If your state comes from data or business rules, such as a list of items fetched from an API or whether a save operation succeeded, it belongs in a <code>ViewModel</code>. This keeps your UI composables stateless and testable. You hoist the state up to the lowest common ancestor of everything that reads or writes it.</p>
-<pre><code>// Stateless: easy to preview, test and reuse
-@Composable
-fun AddItemBar(
-    name: String,
-    onNameChange: (String) -&gt; Unit,
-    onAdd: () -&gt; Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OutlinedTextField(
-            value = name,
-            onValueChange = onNameChange,
-            label = { Text("New item") },
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Button(onClick = onAdd, enabled = name.isNotBlank()) { Text("Add") }
-    }
-}</code></pre>
-<p>This pattern separates the UI from the state ownership. The parent owns the state and passes it down; the child sends events up. If the state needs to survive the app being closed, you must move it out of the <code>ViewModel</code> and into a persistent storage solution like Room or DataStore.</p>
-<h2 id="the-trap-mutating-objects-instead-of-replacing-them">The trap: mutating objects instead of replacing them</h2>
-<p>Another common failure mode is assuming Compose will detect changes when you modify an object in place. Compose notices when a State holder gets a new value, but it does not notice when you reach into the old value and change it. Mutable objects that are not observable, such as an <code>ArrayList</code> or a mutable data class, do not trigger recomposition and show stale data.</p>
-<pre><code>// Wrong: mutates the list in place, Compose sees the same object
-val items = remember { mutableStateOf(mutableListOf&lt;PantryItem&gt;()) }
-items.value.add(newItem)                       // nothing recomposes</code></pre>
-<p>The fix is to treat UI state as values. You should replace the value with a new immutable list or use an observable list type provided by Compose. For data classes, you use <code>copy()</code> instead of setting fields directly.</p>
-<pre><code>// Right: replace the value with a new immutable list
-var items by remember { mutableStateOf(listOf&lt;PantryItem&gt;()) }
-items = items + newItem
-
-// Also right: an observable list
-val items = remember { mutableStateListOf&lt;PantryItem&gt;() }
-items.add(newItem)
-
-// Updating one item in a data class: copy, do not set fields
-items = items.map { if (it.id == id) it.copy(quantity = it.quantity + 1) else it }</code></pre>
-<p>This ensures that every time the list content changes, Compose receives a new reference and triggers recomposition for the affected components.</p>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Use <code>remember</code> for state that only needs to survive recomposition within the same Activity instance.</li><li>Use <code>rememberSaveable</code> for UI element state like drafts or scroll positions that must survive rotation and process death.</li><li>Remember that <code>rememberSaveable</code> works out of the box for Bundle-able types; use a custom Saver for complex objects.</li><li>Hoist state to the lowest common ancestor that needs it, passing values down and events up via lambdas.</li><li>Use <code>ViewModel</code> for screen state derived from data or business rules that must survive configuration changes.</li><li>Know that <code>ViewModel</code> does not survive process death; use Room or DataStore for persistent storage.</li><li>Replace mutable lists with immutable lists or <code>mutableStateListOf</code> to trigger recomposition on change.</li><li>Never call suspend functions directly in the composable body; wrap them in <code>LaunchedEffect</code> with appropriate keys.</li></ul><p><a href="https://payhip.com/b/fNO53">Go deeper: Compose Without the Confusion</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>You often remember a verse's words but not its location.</li><li>You like comparing how different translations phrase the same passage.</li><li>You share verses with friends, family or a study group.</li><li>You want a focused search tool rather than a full reading app.</li></ul><p><a href="https://www.amazon.com/dp/B0BZDSV2NK">Get ScriptureSearch for Android</a></p>]]></content:encoded></item>
 </channel></rss>
