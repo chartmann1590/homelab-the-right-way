@@ -1,9 +1,62 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sun, 06 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Mon, 07 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Podcast, episode 8: Own Your Data — Immich, Nextcloud, and Proxmox</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-8-self-host-your-life/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-8-self-host-your-life/</guid>
+<item><title>Replace Google Photos with Immich, Step by Step</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/replace-google-photos-with-immich-step-by-step/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/replace-google-photos-with-immich-step-by-step/</guid>
+<pubDate>Mon, 07 Dec 2026 12:30:00 -0500</pubDate><description>Install Immich the documented way, pin the storage layout and version, keep phone backup running, move out of Google Photos, and put it behind a reverse proxy.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>immich</category><category>self-hosting</category><category>photos</category><category>google-photos</category><category>docker</category><category>reverse-proxy</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>A photo library is the one thing you can never re-download. Every other service you self-host can be rebuilt from a backup or a download; if your photos vanish, they vanish. That is why Immich punishes shortcuts harder than almost anything else on a homelab, and why the two most common shortcuts — a database on a network share and an auto-updated server version — both fail quietly, weeks after the setup looked like it was working.</p>
+<p>The good news is that the documented install is not complicated. This post walks through the official files, the three settings in the environment file that matter most, phone backup that actually keeps running, getting out of Google Photos with dates intact, family sharing, and the reverse proxy settings that stop large video uploads from failing.</p>
+<h2 id="the-trap-the-database-on-a-network-share">The trap: the database on a network share</h2>
+<p>Immich keeps your files on disk and everything else — who is in the photo, which album it belongs to, where the file lives — in a Postgres database. The documentation is blunt: the database should be on local SSD storage and never a network share of any kind.</p>
+<p>The usual mistake is mounting the NAS for the library, thinking "might as well," and pointing <code>DB_DATA_LOCATION</code> at the NAS too. It works for weeks. Then a network hiccup during a write leaves Postgres corrupted and the timeline empty.</p>
+<p>The fix is to split the two locations deliberately. In the <code>.env</code> file you download with the official files:</p>
+<pre><code>UPLOAD_LOCATION=/srv/data/immich
+DB_DATA_LOCATION=/opt/immich/postgres
+TZ=America/New_York
+IMMICH_VERSION=v3
+DB_PASSWORD=ChangeMeToALongRandomString</code></pre>
+<p><code>UPLOAD_LOCATION</code> goes on the big data disk. <code>DB_DATA_LOCATION</code> stays on the SSD. Use only letters and digits in <code>DB_PASSWORD</code>; the docs warn that special characters confuse Docker's parsing. A quick way to make one:</p>
+<pre><code>tr -dc A-Za-z0-9 &lt;/dev/urandom | head -c 32; echo</code></pre>
+<p>If your library disk is a spinning HDD and you were forced to put the database on it too, uncomment <code>DB_STORAGE_TYPE: 'HDD'</code> in the compose file. Better yet, don't be forced.</p>
+<h2 id="the-trap-letting-the-version-drift">The trap: letting the version drift</h2>
+<p>Immich moved to v3 in July 2026, and the server only talks to mobile apps of a compatible major version. Running <code>latest</code> and auto-updating means one morning your phone stops backing up and you don't notice for a month.</p>
+<p>The fix is to pin the major version in the <code>.env</code> file, as shown above with <code>IMMICH_VERSION=v3</code>. That keeps you on the current major version, so you get fixes but never a surprise breaking upgrade.</p>
+<p>Install it the documented way: create a folder on the VM's SSD and download the official files for the current release.</p>
+<pre><code>mkdir -p /opt/immich &amp;&amp; cd /opt/immich
+BASE=https://github.com/immich-app/immich/releases/latest/download
+wget -O docker-compose.yml $BASE/docker-compose.yml
+wget -O .env $BASE/example.env</code></pre>
+<p>Then start it:</p>
+<pre><code>cd /opt/immich
+docker compose up -d
+docker compose ps</code></pre>
+<p>Open ` create the admin account, and you have Immich. The first user you create is the administrator; create a separate, normal account for daily use and for each family member. Use a strong, unique password and save it in your password manager before you do anything else.</p>
+<h2 id="the-trap-uploading-before-the-storage-template-is-set">The trap: uploading before the storage template is set</h2>
+<p>By default Immich stores files in folders named by internal IDs. That is invisible in the app and painful the day you want to browse the library on disk or move to something else.</p>
+<p>The fix is to set the template before the first upload. Go to Administration → Settings → Storage Template and turn it on with a pattern like <code>year/month/day</code>. Your library on disk becomes a readable folder tree.</p>
+<h2 id="the-trap-phone-backup-that-silently-stalls">The trap: phone backup that silently stalls</h2>
+<p>Background backup on phones is best effort, because the operating system decides when apps may run. A backup that stops is not an error anyone reports to you.</p>
+<p>Install the Immich app from the App Store or Google Play, enter your server URL, and log in with your normal account. Then:</p>
+<ol><li>Open the backup settings and choose which albums to back up. "Recents" or "Camera" covers most phones.</li><li>Turn on background backup.</li><li>On Android, exclude the app from battery optimization in the system settings. On iPhone, leave Background App Refresh on for Immich.</li><li>Leave the app open on Wi-Fi for the first big upload; background uploads are throttled by the phone and will take days for a 50 GB library.</li></ol>
+<p>After that, open the app once a week and glance at the backup count. It takes two seconds and it is the only way you'll notice a stalled backup.</p>
+<h2 id="the-trap-google-takeout-without-the-sidecars">The trap: Google Takeout without the sidecars</h2>
+<p>Use Google Takeout to export Google Photos. Takeout gives you the original files plus JSON sidecar files that hold dates and descriptions Google stripped from the photos themselves. Uploading the raw files directly loses those dates and dumps ten years of photos onto today's date.</p>
+<p>A community tool called <code>immich-go</code> reads Takeout archives, matches the sidecars and uploads everything with the right dates; read its README and do a test run with one archive first. Don't delete anything from Google until Immich has every photo, the counts match, and you've completed one backup of your Immich library. Cancel the subscription last.</p>
+<h2 id="sharing-with-family-and-the-proxy-settings-that-matter">Sharing with family, and the proxy settings that matter</h2>
+<p>Give every person their own Immich account rather than one shared login; each phone then backs up into its owner's library, and face recognition and memories stay personal. Then use the two sharing tools Immich gives you. Partner sharing, in each user's account settings, lets a spouse see your whole timeline, and optionally show it mixed into their own. Shared albums work like Google's: add people by their Immich account, and everyone can add photos. For relatives without an account, a shared link works too, but only if that link is reachable from the internet.</p>
+<p>If your disk is small, set a storage quota per user under Administration → Users. One teenager's 4K video habit can fill a terabyte faster than you'd believe.</p>
+<p>If you put Immich behind Nginx Proxy Manager, two settings save hours of confusion: turn on Websockets Support on the proxy host, and add this to the host's Advanced tab so large videos upload:</p>
+<pre><code>client_max_body_size 50000M;
+proxy_request_buffering off;
+proxy_read_timeout 600s;
+proxy_send_timeout 600s;
+send_timeout 600s;</code></pre>
+<p>Immich must be served at the root of its own subdomain (<code>photos.example.com</code>), not under a path like <code>example.com/photos</code>. The docs say so, and it fails in confusing ways if you try.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li><code>UPLOAD_LOCATION</code> on the data disk, <code>DB_DATA_LOCATION</code> on local SSD</li><li><code>IMMICH_VERSION=v3</code> pinned to the major version, not <code>release</code> or <code>latest</code></li><li>Random alphanumeric <code>DB_PASSWORD</code></li><li>Storage template switched on before the first upload</li><li>A normal user account for daily use, separate from the admin</li><li>Phone background backup on, battery optimization off (Android)</li><li>Websockets and large uploads allowed on the reverse proxy</li><li>Google Takeout imported with sidecar dates intact, counts match</li></ul><p><a href="https://payhip.com/b/Ut72a">Go deeper: Self-Host Your Life</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Podcast, episode 8: Own Your Data — Immich, Nextcloud, and Proxmox</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-8-self-host-your-life/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-8-self-host-your-life/</guid>
 <pubDate>Sun, 06 Dec 2026 12:30:00 -0500</pubDate><description>Episode 8 of the Homelab the Right Way Podcast: three AI hosts on Hardware and the Proxmox Foundation, Immich, Nextcloud, or Something Lighter from the book Self Host Your Life, plus this week&#x27;s tech news and the Morrowkept app. Player, chapters, sources and links.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>podcast</category><category>homelab</category><category>monitoring</category><category>self-hosting</category>
@@ -987,47 +1040,5 @@ lib_deps =
 <h2 id="good-to-know">Good to know</h2>
 <ul><li><strong>Price:</strong> free, supported by ads.</li><li><strong>Subscription:</strong> optional, for an ad-free, unlimited experience. The Play listing shows in-app purchases.</li><li><strong>Audience:</strong> intended for adults (18+). Google Play rates it Mature 17+, in the Role Playing category.</li><li><strong>Connection:</strong> no internet is needed to chat once the app is set up.</li><li>An AI companion is software. It can be a comfort or a hobby, but it is not a person.</li></ul>
 <h2 id="is-it-for-you">Is it for you?</h2>
-<ul><li>You are an adult and curious about AI companion apps.</li><li>You want the conversation to stay on your phone, with no account.</li><li>You like customizing a character's look, personality and voice.</li><li>You want any proactive messages to follow a schedule you set.</li></ul><p><a href="https://github.com/chartmann1590/airgf">View Amoura - AI Girlfriend App on GitHub</a></p>]]></content:encoded></item><item><title>Nextcloud or Syncthing? An honest comparison for homelabs</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/nextcloud-or-syncthing-an-honest-comparison-for-homelabs/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/nextcloud-or-syncthing-an-honest-comparison-for-homelabs/</guid>
-<pubDate>Sat, 14 Nov 2026 12:30:00 -0500</pubDate><description>Decide whether to deploy Nextcloud All-in-One for full suite replacement or use lightweight Syncthing for simple folder sync, avoiding maintenance traps.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/2026-11-14.jpg" type="image/jpeg" length="0"/>
-<category>nextcloud</category><category>syncthing</category><category>self-hosting</category><category>docker</category><category>homelab</category><category>file-sync</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og/2026-11-14.jpg" alt=""></p><p>Most people size their homelab storage solution for the feature set they admire rather than the workflow they actually use. A fresh Nextcloud installation looks impressive with its calendar, contacts, and document editing suite, so it is easy to assume that full-featured cloud software is the default choice for any file sync task. That assumption is the trap.</p>
-<p>If your primary goal is simply keeping a folder identical across your laptop and phone, Nextcloud is a lot of machinery for that job. The honest comparison reveals that while Nextcloud excels as a Google Drive replacement with sharing and collaboration features, Syncthing does the basic sync job better with almost nothing to maintain. Choosing the wrong tool means either over-engineering a simple task or under-serving a complex need.</p>
-<h2 id="the-trap-the-hand-built-nextcloud">The trap: the hand-built Nextcloud</h2>
-<p>The classic way to install Nextcloud involves setting up a web server, PHP, a database, Redis, cron jobs, and a dozen tuning settings by hand. Many tutorials still show this method, but each piece is easy while together they form a full-time hobby. Six months later, a PHP upgrade breaks an app, background jobs stop running weeks ago, and the admin page shows a wall of yellow warnings you have learned to ignore.</p>
-<p>This complexity is why the book recommends Nextcloud All-in-One (AIO) if you want a Google Drive replacement. AIO is the official Docker setup maintained by the Nextcloud project, and it runs and updates the whole stack for you. If you only sync a few folders between your own machines, Syncthing does it with almost nothing to maintain. Seafile sits in between and is excellent at large file sync, but it represents a smaller ecosystem than the other two options.</p>
-<h2 id="the-fix-nextcloud-all-in-one">The fix: Nextcloud All-in-One</h2>
-<p>AIO uses a single mastercontainer that builds and manages the rest of the stack. Since you are putting it behind a reverse proxy, use the reverse-proxy variant of the start command from the AIO documentation. You must not rename the container because AIO self-updates depend on that exact name.</p>
-<pre><code>docker run -d --init --sig-proxy=false \
-  --name nextcloud-aio-mastercontainer \
-  --restart always \
-  --publish 8080:8080 \
-  --env APACHE_PORT=11000 \
-  --env APACHE_IP_BINDING=0.0.0.0 \
-  --env APACHE_ADDITIONAL_NETWORK="" \
-  --env SKIP_DOMAIN_VALIDATION=false \
-  --env NEXTCLOUD_DATADIR=/srv/data/nextcloud \
-  --volume nextcloud_aio_mastercontainer:/mnt/docker-aio-config \
-  --volume /var/run/docker.sock:/var/run/docker.sock:ro \
-  ghcr.io/nextcloud-releases/all-in-one:latest</code></pre>
-<p>Set <code>NEXTCLOUD_DATADIR</code> to put your files on the big data disk. This must be set before the first start because it cannot be changed later without a migration. Moving the data directory after installation is a documented but fiddly process, and getting it wrong is how people lose files.</p>
-<p>After starting the container, create a proxy host in Nginx Proxy Manager for <code>cloud.example.com</code> pointing to <code>192.168.10.20</code> port <code>11000</code>, with Websockets Support on and an SSL certificate. Open <code> to accept the self-signed certificate warning once, then copy the passphrase AIO shows you and log in. Enter </code>cloud.example.com` as your domain so AIO checks that the domain reaches it through your proxy. If the check fails, fix the proxy first; do not skip the validation.</p>
-<p>Choose the optional containers you want. Collabora for online document editing and Talk are useful but heavy, so start without them and add later. Click Download and start containers and wait, as the first start takes several minutes. AIO shows the initial admin password once, so save it immediately.</p>
-<h2 id="the-fix-syncthing-for-light-sync">The fix: Syncthing for light sync</h2>
-<p>If you decide that keeping folders identical between devices is all you need, run Syncthing on the Docker VM as one more device that is always on. This ensures your laptop and phone sync through it even when they are never online together.</p>
-<pre><code>docker run -d --name syncthing --restart unless-stopped \
-  -p 8384:8384 -p 22000:22000/tcp -p 22000:22000/udp \
-  -p 21027:21027/udp \
-  -v /srv/data/syncthing:/var/syncthing \
-  syncthing/syncthing:latest</code></pre>
-<p>Set a username and password on the web interface at port <code>8384</code> the first time you open it. Syncthing is a sync tool, not a backup; if you delete a file on one device, it disappears everywhere. Turn on File Versioning set to Staggered for each shared folder on the server copy to mitigate data loss.</p>
-<h2 id="managing-uploads-and-clients">Managing uploads and clients</h2>
-<p>Replacing Google Drive is half of the job; replacing Google Calendar and Contacts is the other half, and Nextcloud handles both with standard protocols like CalDAV and CardDAV. Enable the Calendar and Contacts apps from the Apps menu in the web interface. For iPhone, go to Settings, select Calendar, then Accounts, choose Add Account, select Other, and add a CalDAV Account using the server <code>cloud.example.com</code>, your Nextcloud username, and an app password created under Personal settings Security. Repeat this with a CardDAV account for contacts.</p>
-<p>On Android, install DAVx5, add an account with Login with URL and user name, use the URL <code> and provide the same kind of app password. Export your Google calendars as </code>.ics<code> files and contacts as </code>.vcf` files from Google Takeout, then import them in the Nextcloud web interface. Check a few recurring events and birthdays before you delete anything at Google.</p>
-<p>Nginx Proxy Manager limits upload size by default. On the <code>cloud.example.com</code> proxy host, add the following to the Advanced tab to allow larger uploads:</p>
-<pre><code>client_max_body_size 0;
-proxy_request_buffering off;
-proxy_read_timeout 86400s;</code></pre>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Decide honestly whether you need a Drive replacement or just folder sync</li><li>Install Nextcloud with AIO rather than building it by hand</li><li>Set <code>NEXTCLOUD_DATADIR</code> to the data disk before the first start</li><li>Ensure domain validation passes through your reverse proxy</li><li>Save the admin password and AIO passphrase in a password manager</li><li>Configure the proxy to allow large uploads and long timeouts</li><li>For Syncthing users: set a GUI password and enable staggered file versioning</li></ul><p><a href="https://payhip.com/b/Ut72a">Go deeper: Self-Host Your Life</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>You are an adult and curious about AI companion apps.</li><li>You want the conversation to stay on your phone, with no account.</li><li>You like customizing a character's look, personality and voice.</li><li>You want any proactive messages to follow a schedule you set.</li></ul><p><a href="https://github.com/chartmann1590/airgf">View Amoura - AI Girlfriend App on GitHub</a></p>]]></content:encoded></item>
 </channel></rss>
