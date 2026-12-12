@@ -1,9 +1,51 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Fri, 11 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sat, 12 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Zigbee channel vs Wi-Fi channel: pick on purpose</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/zigbee-channel-vs-wi-fi-channel-pick-on-purpose/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/zigbee-channel-vs-wi-fi-channel-pick-on-purpose/</guid>
+<item><title>AGP 9: the Kotlin plugin you can delete</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/agp-9-the-kotlin-plugin-you-can-delete/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/agp-9-the-kotlin-plugin-you-can-delete/</guid>
+<pubDate>Sat, 12 Dec 2026 12:30:00 -0500</pubDate><description>Since AGP 9.0 Kotlin support is built into the plugin. Remove org.jetbrains.kotlin.android, move kotlinOptions to compilerOptions, and watch out for a Material 3 icons change.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>android</category><category>gradle</category><category>compose</category><category>agp</category><category>kotlin</category><category>migration</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Upgrading an Android project to AGP 9 looks like a routine version bump. You change the version number in your version catalog, sync, and move on. That is the trap. The Kotlin plugin you have been applying for years is now redundant, and AGP will tell you so, but only after the build starts failing with errors that point at the wrong place.</p>
+<p>The fix is mechanical: delete one plugin line, rename one block, and add one dependency if you use icons. This post covers all three, plus a Material 3 change that bites at the same time.</p>
+<h2 id="the-trap-the-kotlin-plugin-you-no-longer-need">The trap: the Kotlin plugin you no longer need</h2>
+<p>Since Android Gradle plugin 9.0, Kotlin support is built into AGP itself, so you no longer apply the separate <code>org.jetbrains.kotlin.android</code> plugin. If you upgrade an older project and see <code>"Cannot add extension with name 'kotlin'"</code> or <code>"The 'org.jetbrains.kotlin.android' plugin is no longer required"</code>, that is the symptom.</p>
+<p>The fix is to remove the kotlin-android plugin from your build files and version catalog. You still apply the Compose compiler plugin, which ships with Kotlin and uses the same version number.</p>
+<p>In your version catalog, the plugins section should look like this:</p>
+<pre><code>[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }</code></pre>
+<p>And in your <code>app/build.gradle.kts</code>, the plugins block should only contain those two:</p>
+<pre><code>plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}</code></pre>
+<p>No <code>kotlin-android</code> alias. No <code>id("org.jetbrains.kotlin.android")</code>. If it is still there after upgrading, delete it.</p>
+<h2 id="the-trap-kotlinoptions-no-longer-works">The trap: kotlinOptions no longer works</h2>
+<p>The second thing that breaks is the Kotlin configuration block. If your build file has an <code>android { kotlinOptions { } }</code> block, it needs to move. The migration Google documents for built-in Kotlin is to move any <code>android { kotlinOptions { } }</code> block to <code>kotlin { compilerOptions { } }</code>.</p>
+<p>This means the nesting changes. Instead of configuring Kotlin inside the <code>android</code> block, you now configure it in a top-level <code>kotlin</code> block using <code>compilerOptions</code> instead of <code>kotlinOptions</code>.</p>
+<p>The book's project templates for AGP 9 do not include a <code>kotlinOptions</code> block at all, which is a sign that the defaults are sufficient for most projects.</p>
+<h2 id="the-trap-material-3-1-4-0-drops-material-icons-core">The trap: Material 3 1.4.0 drops material-icons-core</h2>
+<p>This one is subtle because it does not fail at build time in an obvious way. Since Material 3 1.4.0, the library no longer pulls in <code>material-icons-core</code> for you (it says so in its release notes). If <code>Icons.Default.Add</code> suddenly does not resolve after an upgrade, add that artifact yourself.</p>
+<p>The BOM still manages its version, so you do not need to specify one. Just declare the dependency:</p>
+<pre><code>implementation(libs.compose.icons.core)   // Icons.Default.*</code></pre>
+<p>And in your version catalog:</p>
+<pre><code>[libraries]
+compose-icons-core = { module = "androidx.compose.material:material-icons-core" }</code></pre>
+<p>The key detail is that the BOM handles the version. You declare the library without a <code>version.ref</code> because the BOM picks a set of versions that were tested together.</p>
+<h2 id="the-versions-that-work-together">The versions that work together</h2>
+<p>The book's project template uses versions current at the time of writing (October 2026). The version catalog excerpt shows the full set:</p>
+<pre><code>[versions]
+agp = "9.4.0"
+kotlin = "2.4.21"
+ksp = "2.3.12"
+composeBom = "2026.09.00"
+activity = "1.13.0"
+lifecycle = "2.11.0"</code></pre>
+<p>The BOM is the line that saves you the most pain. You declare one BOM version and leave the version off every individual Compose library; the BOM picks a set of versions that were tested together.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Remove <code>org.jetbrains.kotlin.android</code> from your version catalog and build files</li><li>Keep <code>org.jetbrains.kotlin.plugin.compose</code> — it ships with Kotlin and uses the same version number</li><li>Move any <code>android { kotlinOptions { } }</code> block to <code>kotlin { compilerOptions { } }</code></li><li>Add <code>material-icons-core</code> as an explicit dependency if you use <code>Icons.Default.*</code></li><li>Declare the Compose BOM and leave versions off individual Compose libraries</li><li>Set <code>compileSdk</code> to the newest stable API level your AGP supports</li><li>Verify <code>buildFeatures { compose = true }</code> is present in your <code>android</code> block</li></ul><p><a href="https://payhip.com/b/fNO53">Go deeper: Compose Without the Confusion</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Zigbee channel vs Wi-Fi channel: pick on purpose</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/zigbee-channel-vs-wi-fi-channel-pick-on-purpose/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/zigbee-channel-vs-wi-fi-channel-pick-on-purpose/</guid>
 <pubDate>Fri, 11 Dec 2026 12:30:00 -0500</pubDate><description>Zigbee and Wi-Fi share the 2.4 GHz band, and the Zigbee2MQTT default of channel 11 sits directly under Wi-Fi channel 1. Choose Zigbee 15, 20 or 25 before you pair anything.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>zigbee</category><category>wifi</category><category>2.4ghz</category><category>zigbee2mqtt</category><category>channel-planning</category><category>home-automation</category>
@@ -1058,63 +1100,5 @@ lsmod | grep vfio
 lspci -nn | grep -i -e LSI -e SAS
 pvesh get /nodes/$(hostname)/hardware/pci --pci-class-blacklist ""</code></pre>
 <h2 id="checklist">Checklist</h2>
-<ul><li>Replace any hardware RAID controller with an LSI/Broadcom SAS card of the 9300 series class running IT mode firmware, ensuring it is flashed correctly according to vendor documentation.</li><li>Verify that your HBA is in true IT mode and not a "JBOD" or "passthrough" mode that still hides SMART data or reorders writes.</li><li>Select only CMR drives for bulk storage pools, checking datasheets for the exact model number to avoid SMR variants that collapse during resilvers.</li><li>Use persistent names from <code>/dev/disk/by-id/</code> when creating ZFS pools, never relying on <code>/dev/sdX</code> device nodes that can shift after reboots.</li><li>Label the last four characters of each drive's serial number on the physical bay for quick identification during failures.</li><li>Enable IOMMU in firmware and load VFIO modules at boot if passing an HBA through to a TrueNAS VM via PCI passthrough.</li><li>Ensure the HBA resides in its own IOMMU group before adding it to the VM, avoiding ACS overrides unless absolutely necessary.</li><li>Export any ZFS pools on the host before starting the VM that owns the HBA, preventing simultaneous access and potential corruption.</li></ul><p><a href="https://payhip.com/b/d2XuW">Go deeper: Store It Right</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Median of 32 reads: taming noisy analog probes</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/median-of-32-reads-taming-noisy-analog-probes/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/median-of-32-reads-taming-noisy-analog-probes/</guid>
-<pubDate>Tue, 17 Nov 2026 12:30:00 -0500</pubDate><description>Learn how the firmware uses median filtering on 32 samples to reject noise spikes from pumps and lamps, ensuring stable TDS and turbidity readings.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>firmware</category><category>esp32</category><category>median-filter</category><category>analog-sensors</category><category>platformio</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most new homelab builders assume that a single reading from an analog probe is accurate enough for their monitoring dashboard. That is the trap. Analog sensors connected to water or air often suffer from electrical noise caused by nearby equipment like filter pumps and lamp timers. A single spike in voltage can skew your data, making it look like a sudden change in water quality when it is just interference.</p>
-<p>The book opens its firmware chapter with exactly this problem under the heading <em>reading the probes</em>. It explains that taking one reading is risky, so the firmware takes 32 samples and keeps the median. This post covers why the median works better than an average, how to configure the PlatformIO project for the XIAO board, and the exact code structure used to clean the data before sending it to your server.</p>
-<p>One caveat, straight from the book: this is general guidance for the specific hardware outlined in Chapter 3 (the Seeed XIAO ESP32 C3). Your board may have different pin mappings or ADC characteristics, so check every number against your own hardware.</p>
-<h2 id="the-trap-letting-spikes-skew-your-average">The trap: letting spikes skew your average</h2>
-<p>The usual way people find out their analog readings are noisy is that the graph shows sudden, impossible jumps. If you calculate a simple average of 32 random samples, one massive spike can pull the entire result up or down significantly. The book’s answer is to use the median instead of the mean for analog pins.</p>
-<p>The firmware reads one sensor at a time, takes 32 samples, and keeps the middle value. This approach ensures that a single spike in the data stream cannot skew the final reading. The filter pump and the lamp timer are where these spikes usually come from. By sorting the 32 values and picking the center, you throw out the outliers that an average would otherwise include.</p>
-<p>To implement this, you need to set up your PlatformIO environment correctly. The project configuration in <code>platformio.ini</code> must match the XIAO board exactly:</p>
-<pre><code>[env:xiao_c3]
-platform = espressif32
-board = seeed_xiao_esp32c3
-framework = arduino
-monitor_speed = 115200
-build_flags =
-  -DARDUINO_USB_MODE=1
-  -DARDUINO_USB_CDC_ON_BOOT=1
-lib_deps =
-  paulstoffregen/OneWire
-  milesburton/DallasTemperature
-  bblanchon/ArduinoJson@^7</code></pre>
-<p>The <code>board = seeed_xiao_esp32c3</code> line picks the pin names like D1, D2, and D4. If you use a different board name, those letters map to different physical pins. The <code>monitor_speed = 115200</code> sets the serial speed; if your monitor shows garbage characters, this number disagrees with <code>Serial.begin()</code> in the code. The two <code>build_flags</code> enable USB CDC so you can watch readings via the USB-C port without extra drivers.</p>
-<h2 id="the-fix-median-filtering-in-code">The fix: median filtering in code</h2>
-<p>The core of the noise reduction lies in a small function that handles the analog pins. It takes 32 readings, sorts them, and returns the middle value. Here is the exact implementation from the book:</p>
-<pre><code>static float medianMv(int pin) {     // 32 reads, keep the median
-    uint16_t v[32];
-    for (int i = 0; i &lt; 32; i++) { v[i] = analogReadMilliVolts(pin); delay(10); }
-    std::sort(v, v + 32);
-    return (v[15] + v[16]) / 2.0f;
-}</code></pre>
-<p>This function uses <code>analogReadMilliVolts()</code>, which applies the chip’s factory calibration and returns millivolts instead of raw counts. This is accurate up to about 2.5 V at the default attenuation. The <code>delay(10)</code> spaces the reads 10 milliseconds apart, totaling about a third of a second for the full set. The sort is what makes it a median; without it, you would just be averaging noisy data.</p>
-<p>You must also define the pins correctly in your code to ensure you are reading from the right GPIOs:</p>
-<pre><code>#define TEMP_PIN D4        // GPIO6, DS18B20 DAT (adapter has the pull-up)
-#define TDS_PIN D1         // GPIO3, ADC1
-#define TURB_PIN D2        // GPIO4, ADC1, through the /5 divider module
-#define TURB_RATIO 5.0f    // 2.0f if you used the two-resistor divider</code></pre>
-<p>Both analog pins are on ADC1, which matters on an ESP32 because ADC2 stops working while Wi-Fi is active. ADC1 does not have this limitation. If you built a different voltage divider for the turbidity sensor, adjust <code>TURB_RATIO</code> accordingly (e.g., 2.0f) to undo the signal shrinking before it reaches the pin.</p>
-<h2 id="the-trap-reading-probes-in-parallel-or-during-network-calls">The trap: reading probes in parallel or during network calls</h2>
-<p>Another common mistake is trying to read multiple probes at the same time or reading them while sending data over HTTPS. The book warns that reading TDS and turbidity probes together can make the TDS number jumpy because they both put a small voltage into the same water. Sequential reads fix most of this issue.</p>
-<p>Furthermore, you should never read probes inside the send function to "get fresh numbers." A failed TLS handshake can take 15 seconds, and if your watchdog is set to 90 seconds, the reading cadence becomes dependent on network stability. Instead, keep sampling and sending on separate timers.</p>
-<p>The main loop in the firmware handles this separation cleanly:</p>
-<pre><code>void loop() {
-    esp_task_wdt_reset();
-    uint32_t now = millis();
-    if (now - lastSample &gt;= SAMPLE_MS) { lastSample = now; sampleOnce(); }
-    if (now - lastSend &gt;= sendEveryMs) {
-        lastSend = now;
-        pushReading();
-        if (WiFi.status() != WL_CONNECTED) connectWifi();
-        if (WiFi.status() == WL_CONNECTED &amp;&amp; sendBuffered()) failures = 0;
-        else if (++failures &gt;= 8) ESP.restart();
-    }
-    delay(200);
-}</code></pre>
-<p>The first <code>if</code> runs <code>sampleOnce()</code> every <code>SAMPLE_MS</code> (30 seconds), using <code>millis()</code> arithmetic that survives the 49-day rollover. The second <code>if</code> handles the sending interval. This structure ensures that network issues do not delay your sensor readings.</p>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Verify <code>board = seeed_xiao_esp32c3</code> in <code>platformio.ini</code> matches your hardware.</li><li>Set <code>monitor_speed = 115200</code> to avoid garbage serial output.</li><li>Use <code>analogReadMilliVolts()</code> for ADC1 pins to get calibrated millivolt values.</li><li>Implement the <code>medianMv</code> function to sort 32 samples and return the middle value.</li><li>Define <code>TURB_RATIO</code> correctly based on your voltage divider (5.0f or 2.0f).</li><li>Keep sampling and sending on separate timers in the main loop.</li><li>Reject DS18B20 values of -127°C and 85.0°C as invalid readings.</li><li>Reset the watchdog with <code>esp_task_wdt_reset()</code> to prevent wedged reboots.</li></ul><p><a href="https://payhip.com/b/k0nzS">Go deeper: Smart Turtle Tank</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>Replace any hardware RAID controller with an LSI/Broadcom SAS card of the 9300 series class running IT mode firmware, ensuring it is flashed correctly according to vendor documentation.</li><li>Verify that your HBA is in true IT mode and not a "JBOD" or "passthrough" mode that still hides SMART data or reorders writes.</li><li>Select only CMR drives for bulk storage pools, checking datasheets for the exact model number to avoid SMR variants that collapse during resilvers.</li><li>Use persistent names from <code>/dev/disk/by-id/</code> when creating ZFS pools, never relying on <code>/dev/sdX</code> device nodes that can shift after reboots.</li><li>Label the last four characters of each drive's serial number on the physical bay for quick identification during failures.</li><li>Enable IOMMU in firmware and load VFIO modules at boot if passing an HBA through to a TrueNAS VM via PCI passthrough.</li><li>Ensure the HBA resides in its own IOMMU group before adding it to the VM, avoiding ACS overrides unless absolutely necessary.</li><li>Export any ZFS pools on the host before starting the VM that owns the HBA, preventing simultaneous access and potential corruption.</li></ul><p><a href="https://payhip.com/b/d2XuW">Go deeper: Store It Right</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
