@@ -1,9 +1,63 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sun, 13 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Mon, 14 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>The Podcast Moved Into the Homelab: Our New Self-Hosted Home</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-new-home-castopod/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-new-home-castopod/</guid>
+<item><title>Two-Node Proxmox HA Fences Itself: The QDevice Fix</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/two-node-proxmox-ha-fences-itself-the-qdevice-fix/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/two-node-proxmox-ha-fences-itself-the-qdevice-fix/</guid>
+<pubDate>Mon, 14 Dec 2026 12:30:00 -0500</pubDate><description>A two-node Proxmox cluster with HA enabled destroys itself on a single node failure. The QDevice adds a third vote so the survivor stays quorate. Commands included.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>proxmox</category><category>ha</category><category>qdevice</category><category>quorum</category><category>corosync</category><category>two-node-cluster</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Someone builds a two-node cluster, enables HA for the firewall VM, and tests failover by pulling the power on node 1. Node 2 does not start the firewall. Worse, if node 2 was running HA guests, it reboots itself a minute later. The cluster looks broken. It is not: with one of two votes, node 2 has no quorum, so it is not allowed to act, and the HA watchdog resets a node that loses quorum while it holds HA resources.</p>
+<p>This is the most common way a small Proxmox lab turns on itself. The book puts it plainly: two nodes without a third vote cannot survive the loss of either one. The fix is a QDevice, a small external service that contributes one extra vote and turns a fragile two-node cluster into something that behaves like three.</p>
+<h2 id="why-two-nodes-always-lose">Why two nodes always lose</h2>
+<p>Every node in a Proxmox VE cluster has one vote by default. Corosync's quorum service adds up the votes it can see and compares them with the votes it expects. Quorum is more than half of the expected votes. With two nodes, expected votes is 2, so quorum is 2. Lose either node, or the network between them, and the survivor has one vote: no quorum, read-only <code>/etc/pve</code>, no HA recovery.</p>
+<p>A node that loses quorum does not stop its running guests. You can still log in and read everything. But <code>/etc/pve</code> switches to read-only, so starting, creating, migrating or reconfiguring guests stops working, and so does editing storage, users, firewall rules and HA settings.</p>
+<p>HA adds the part that bites. A node that is actively running HA resources holds a watchdog. If it loses quorum, the watchdog expires and the node resets itself. That is fencing, and it is what makes it safe for the quorate part of the cluster to start that node's guests elsewhere. It is also why HA on two nodes without a QDevice is worse than no HA: the surviving node fences itself too.</p>
+<p>You can see the arithmetic on any node:</p>
+<pre><code># pvecm status</code></pre>
+<p>Look at the Votequorum information block. It shows Expected votes, Highest expected, Total votes, Quorum, and Flags. A three-node cluster with one node down shows Total votes: 2 against Expected votes: 3 and Flags: Quorate. A two-node cluster with one node down shows Total votes: 1 against Quorum: 2 and no Quorate flag.</p>
+<h3 id="the-trap-adding-a-fourth-node-instead-of-a-third">The trap: adding a fourth node instead of a third</h3>
+<p>Four nodes sounds safer than two, but the book's table says otherwise: four nodes still survive only one failure, because two of four is exactly half, not more than half. Odd numbers of votes are what you want. Three nodes survive any one node. Two nodes plus a QDevice also survive any one of the three. Four nodes plus a QDevice give you five votes and survive any two.</p>
+<h2 id="how-the-qdevice-works">How the QDevice works</h2>
+<p>A QDevice has two parts:</p>
+<ul><li><code>corosync-qdevice</code>, a daemon on every cluster node.</li><li><code>corosync-qnetd</code>, the arbitrator, on an independent machine outside the cluster.</li></ul>
+<p>The arbitrator watches which nodes can reach it and gives its vote to one group of nodes only, and only if that group can reach quorum with it. If the link between the two nodes fails but both can still reach the arbitrator, it picks one side, so exactly one side stays quorate. The other side becomes read-only and, if it holds HA resources, fences itself.</p>
+<p>The arbitrator connects over TCP/IP and, unlike corosync itself, is not bound by corosync's low-latency requirement, so it can sit on a different network or even outside the LAN. It is almost configuration-free: one <code>corosync-qnetd</code> can serve several clusters, and it needs no config file.</p>
+<p>Anything outside the cluster with the package will do: a Raspberry Pi, a small VM on a NAS or another hypervisor, or a Proxmox Backup Server box. It must not run inside the cluster it votes for, and both nodes must reach it.</p>
+<p>One caveat from the book: the QDevice is supported for clusters with an even number of nodes. For odd node counts the docs discourage it, because there it contributes N-1 votes, which lets the cluster survive more failures on paper but makes the QDevice itself close to a single point of failure. With three or five nodes, do not add one.</p>
+<h2 id="setting-it-up">Setting it up</h2>
+<p>The example below uses nodes pve1 (192.168.10.11) and pve2 (192.168.10.12), with the arbitrator on a Raspberry Pi at 192.168.10.5.</p>
+<p>On the external machine, install the arbitrator and confirm it is running:</p>
+<pre><code>pi# apt update
+pi# apt install corosync-qnetd
+pi# systemctl status corosync-qnetd</code></pre>
+<p>The cluster copies its SSH key to the arbitrator during setup, so the setup needs root SSH access to it. Either install a key for root beforehand or allow root password login for the duration of the setup:</p>
+<pre><code>pi# passwd root
+pi# nano /etc/ssh/sshd_config
+pi# systemctl restart ssh</code></pre>
+<p>Revert <code>PermitRootLogin</code> once the setup is done; the cluster's key remains for later operations.</p>
+<p>On every cluster node, install the daemon:</p>
+<pre><code>pve1# apt install corosync-qdevice
+pve2# apt install corosync-qdevice</code></pre>
+<p>Make sure both nodes are online, then run the setup once, on either node:</p>
+<pre><code>pve1# pvecm qdevice setup 192.168.10.5</code></pre>
+<p>The command copies keys, creates the certificates that encrypt traffic between the nodes and the arbitrator, configures corosync, and finishes with "Done". If it stops with <code>Host key verification failed.</code>, run <code>pvecm updatecerts</code> and try again.</p>
+<h2 id="verify-and-test-before-you-trust-it">Verify and test before you trust it</h2>
+<p>Check the result:</p>
+<pre><code>pve1# pvecm status</code></pre>
+<p>Expected votes should now be 3, and the Flags line should read <code>Quorate Qdevice</code>. The Membership information section lists each node plus a Qdevice row, each with one vote. The flags in the Qdevice column tell you how each node sees the arbitrator: A means alive, V means the QDevice will cast its vote for this node, and NMW is the default for master wins.</p>
+<p>If a node shows NA, check that TCP port 5403, the qnetd default, is reachable on the arbitrator from that node:</p>
+<pre><code>pve1# nc -zv 192.168.10.5 5403</code></pre>
+<p>On the arbitrator, <code>corosync-qnetd-tool -l</code> lists the clusters and nodes connected to it.</p>
+<p>A QDevice you have never tested is a hope. With no HA resources configured yet, work through each failure:</p>
+<ol><li>Shut down pve2. On pve1, <code>pvecm status</code> should show two of three votes and Quorate: Yes. Start a test VM to prove <code>/etc/pve</code> is writable.</li><li>Start pve2 again and wait until it shows three votes.</li><li>Stop the arbitrator with <code>systemctl stop corosync-qnetd</code> on the Pi. Both nodes stay quorate with two of three votes, and the Qdevice column shows NA. Start it again.</li><li>Repeat step 1 with pve1 shut down instead.</li></ol>
+<h2 id="growing-and-living-with-it">Growing and living with it</h2>
+<p>Before you add a node to a cluster with a QDevice, or remove one, remove the QDevice first, change the membership, and set it up again once the node count is even:</p>
+<pre><code>pve1# pvecm qdevice remove
+pve3# pvecm add ...
+pve1# pvecm qdevice setup 192.168.10.5</code></pre>
+<h2 id="checklist">Checklist</h2>
+<ul><li><code>pvecm status</code> shows the expected number of votes and <code>Flags: Quorate</code></li><li>Two-node clusters show <code>Qdevice</code> in the flags and <code>A,V</code> for both nodes</li><li>Each failure test passed, including the arbitrator being down</li><li>The arbitrator does not run inside the cluster it votes for</li><li>Root password login on the arbitrator is switched back off after setup</li><li>The QDevice is only used on clusters with an even number of nodes</li><li>Everyone who manages the lab knows <code>pvecm expected 1</code> is for emergencies only</li></ul><p><a href="https://payhip.com/b/cb4j1">Go deeper: Cluster Without Fear</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>The Podcast Moved Into the Homelab: Our New Self-Hosted Home</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-new-home-castopod/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-new-home-castopod/</guid>
 <pubDate>Sun, 13 Dec 2026 12:30:00 -0500</pubDate><description>The Homelab the Right Way Podcast now has its own self-hosted home at podcast.charleshartmann.com — every episode, transcripts, chapters and new-episode alerts, running on Castopod on Proxmox in the same homelab the show talks about. A second source alongside the usual podcast apps.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/castopod-launch/launch-card.png" type="image/jpeg" length="0"/>
 <category>podcast</category><category>homelab</category><category>self-hosting</category><category>proxmox</category><category>castopod</category>
@@ -1029,56 +1083,5 @@ android {
 <h2 id="two-apps-we-ve-been-building-for-it">Two apps we’ve been building for it</h2>
 <p><a href="https://chartmann1590.github.io/homelab-the-right-way/posts/earshot-podcasts-on-luma/">Earshot</a> is a podcast player with direct RSS, a queue and saved playback position. In our original x86_64 Luma VM, we used it to follow Homelab the Right Way, play an episode, and reopen the same episode at the saved position. That’s a guest test; it doesn’t tell us how Bluetooth or playback behaves on every device.</p>
 <p><a href="https://chartmann1590.github.io/homelab-the-right-way/posts/hartmann-office-documents-spreadsheets-slides-on-luma/">Hartmann Office</a> has local document, spreadsheet and slide editors. It uses OpenDocument files and is built for Luma’s interface. Both projects have public GitHub releases you can reach from <a href="https://chartmann1590.github.io/homelab-the-right-way/apps/#luma">our Apps page</a>. We checked that the newer ARM packages import; we’re not calling that an ARM device test, or calling either app available in Depot.</p>
-<p>If you’re building instead of browsing, use <a href="https://hub.simplyluma.com/developer">Luma’s developer docs</a> for the SDK and packaging guide. My recommendation for a first look: spend it in a VM with one app and one task. You’ll learn more from whether an episode resumes or a file opens cleanly than from how many screens you click through.</p><p><a href="https://chartmann1590.github.io/homelab-the-right-way/apps/#luma">See the Luma apps</a></p>]]></content:encoded></item><item><title>Home Assistant Without Regret: A Setup Guide</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/home-assistant-without-regret-a-setup-guide/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/home-assistant-without-regret-a-setup-guide/</guid>
-<pubDate>Thu, 19 Nov 2026 12:30:00 -0500</pubDate><description>Avoid common pitfalls in Home Assistant deployment by choosing the right install method, securing backups, bridging MQTT brokers, cleaning stale automations, and configuring safe remote access.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>home assistant</category><category>homelab</category><category>automation</category><category>mqtt</category><category>backups</category><category>security</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Home Assistant tends to become the most important thing in your lab without anyone deciding it should. It runs the lights, the thermostat, and the garage door. When it breaks, the household notices before you do. Treat it like production from day one to avoid regret later.</p>
-<p>The book opens this chapter by highlighting four ways to install Home Assistant, noting that they are not equal. Many users fall into the trap of choosing a method that lacks long-term support or flexibility, only to find themselves maintaining deprecated software or managing complex dependencies manually. This guide covers the correct installation paths, how to back up data that actually survives disasters, how to bridge MQTT brokers without creating loops, how to clean out stale automations, and how to reach your instance safely from outside.</p>
-<h2 id="the-trap-choosing-a-deprecated-install-method">The trap: choosing a deprecated install method</h2>
-<p>The first trap is picking an installation method that the Home Assistant project no longer supports for new releases. There are four ways to run Home Assistant, and they carry different levels of risk and maintenance overhead.</p>
-<p>Home Assistant OS in a VM is the recommended approach, particularly on Proxmox. It provides full Supervisor access, add-ons, one-click backups, and updates. The Container (Docker) method is fine if you are comfortable running add-on equivalents yourself, such as Mosquitto, Z-Wave JS, and others, as separate containers.</p>
-<p>However, Core (a Python virtual environment) and Supervised were deprecated by the Home Assistant project in 2025. They are no longer supported for new releases. If you are on a Core install, you must plan a migration. The caveats pile up quickly: there are no add-ons, every Home Assistant release may require a newer Python than your OS ships, dependency builds break during upgrades, and you are on your own for backups of everything outside the config folder.</p>
-<p>The move is straightforward but requires care. Make a full backup from the Core install by navigating to Settings → System → Backups. Stand up a Home Assistant OS VM, and restore that backup during onboarding. Keep the old instance shut down, not deleted, for a couple of weeks to ensure stability before decommissioning it.</p>
-<h2 id="the-trap-storing-backups-in-the-same-place">The trap: storing backups in the same place</h2>
-<p>A backup stored on the same VM as Home Assistant protects you from a bad update. It does not protect you from a dead disk, a ransomware infection, or a house fire. You want three copies: the live system, a local backup, and one off-site.</p>
-<p>Recent Home Assistant versions have automatic backups built in. Go to Settings → System → Backups, choose a schedule, how many to keep, and where to put them. Locations include network storage, which you must add first under Settings → System → Storage → Add network storage as an SMB or NFS share on your NAS. You can also use Home Assistant Cloud, which stores an encrypted backup off-site for subscribers. Additionally, add-ons and integrations for Google Drive, OneDrive, and others appear as extra backup locations.</p>
-<p>Watch out for the encryption key. Home Assistant encrypts automatic backups with an emergency key. Download that key and store it in your password manager. Without it, an off-site backup is a very securely locked brick.</p>
-<p>The Proxmox side helps too. The nightly vzdump of the Home Assistant VM gives you a whole-machine restore point. But that copy usually lives on the same NAS, so it isn't off-site. Pick one copy to send off-site; rclone to cloud storage from the NAS works well. Check it monthly to ensure the data is intact and accessible.</p>
-<h2 id="the-trap-creating-mqtt-bridge-loops">The trap: creating MQTT bridge loops</h2>
-<p>MQTT is the glue for a lot of home automation, including Zigbee2MQTT, ESPHome alternatives, custom scripts, and integrations from other systems. When you have more than one broker, such as Home Assistant's Mosquitto add-on and a separate broker on a container that a script publishes to, bridge them instead of pointing everything at one fragile box.</p>
-<p>A Mosquitto bridge config on the sending broker looks like this:</p>
-<pre><code># /etc/mosquitto/conf.d/bridge.conf
-connection ha-bridge
-address 10.30.0.30:1883
-remote_username bridge_user
-remote_password &lt;use-a-long-random-password&gt;
-cleansession false
-restart_timeout 10 30
-# Topic pattern, direction, QoS, local prefix, remote prefix
-topic sensors/# out 1 "" ""
-topic commands/# in 1 "" ""</code></pre>
-<p>Things that trip people up include direction and retained messages. Direction is from the bridge's point of view. <code>out</code> sends local messages to the remote broker; <code>in</code> pulls remote messages down; <code>both</code> does both. Using <code>both</code> with the same topics on two bridges creates a loop. Retained messages and discovery can also cause confusion. If you bridge Home Assistant's <code>homeassistant/#</code> discovery topics, retained config messages copy across. That is useful once, but confusing when you delete a device and it keeps coming back. Clear a retained topic with <code>mosquitto_pub -t  -r -n</code>.</p>
-<p>Authentication is critical. Never run a broker with <code>allow_anonymous true</code> on a network other devices can reach. You can watch the state of bridges using <code>mosquitto_sub -v -t '$SYS/broker/connection/#'</code>, and prove data is flowing by running <code>mosquitto_sub -v -t 'sensors/#'</code> on the far side.</p>
-<h2 id="the-trap-letting-stale-automations-accumulate">The trap: letting stale automations accumulate</h2>
-<p>Over a couple of years, automations accumulate. You get ones for devices you no longer own, duplicates you made while experimenting, and ones that reference entities that were renamed. They clutter the UI, log errors, and occasionally fire at the worst moment.</p>
-<p>Settings → Repairs catches some of this. For the rest, paste these into Developer Tools → Template to find automations that have never triggered:</p>
-<pre><code>{# Automations that have never triggered #}
-{{ states.automation
-   | selectattr('attributes.last_triggered', 'none')
-   | map(attribute='entity_id') | list }}</code></pre>
-<p>You can also find entities that are unavailable right now:</p>
-<pre><code>{# Entities that are unavailable right now #}
-{{ states | selectattr('state', 'eq', 'unavailable')
-   | map(attribute='entity_id') | list }}</code></pre>
-<p>Cross-reference these lists. An automation that has never fired and mentions an unavailable entity is a deletion candidate. Before deleting, disable it for two weeks. If nobody notices, delete it. If your automations live in YAML, commit the folder to git first, so "delete" is never permanent.</p>
-<h2 id="the-trap-exposing-port-8123-directly">The trap: exposing port 8123 directly</h2>
-<p>Do not port-forward 8123 to the internet. Use Tailscale (covered in the next chapter), Home Assistant Cloud, or a reverse proxy behind a tunnel with strong authentication. If you use a reverse proxy, you must add its address under <code>trusted_proxies</code> in <code>configuration.yaml</code>, or Home Assistant will reject the forwarded requests.</p>
-<p>The configuration looks like this:</p>
-<pre><code>http:
-  use_x_forwarded_for: true
-  trusted_proxies:
-    - 10.30.0.40      # your reverse proxy</code></pre>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Running Home Assistant OS (VM) or Container, not Core or Supervised</li><li>Automatic backups on a schedule, with retention</li><li>One copy off-site; emergency key saved in your password manager</li><li>MQTT brokers authenticated; bridges with explicit topic directions</li><li>Stale automations disabled, then deleted after two quiet weeks</li><li>No 8123 port-forward; remote access through Tailscale, Cloud or an authenticated proxy</li></ul><p><a href="https://payhip.com/b/mJKnI">Go deeper: Homelab the Right Way</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<p>If you’re building instead of browsing, use <a href="https://hub.simplyluma.com/developer">Luma’s developer docs</a> for the SDK and packaging guide. My recommendation for a first look: spend it in a VM with one app and one task. You’ll learn more from whether an episode resumes or a file opens cleanly than from how many screens you click through.</p><p><a href="https://chartmann1590.github.io/homelab-the-right-way/apps/#luma">See the Luma apps</a></p>]]></content:encoded></item>
 </channel></rss>
