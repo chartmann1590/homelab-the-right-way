@@ -1,9 +1,74 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Mon, 14 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Tue, 15 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Two-Node Proxmox HA Fences Itself: The QDevice Fix</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/two-node-proxmox-ha-fences-itself-the-qdevice-fix/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/two-node-proxmox-ha-fences-itself-the-qdevice-fix/</guid>
+<item><title>A Full Disk Is Tonight&#x27;s Failed Backup</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/a-full-disk-is-tonight-s-failed-backup/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/a-full-disk-is-tonight-s-failed-backup/</guid>
+<pubDate>Tue, 15 Dec 2026 12:30:00 -0500</pubDate><description>Disk space on backup targets and hosts is a failure in waiting. Watch usage, set an 80 percent act-now line, and alert when nothing succeeds.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>monitoring</category><category>proxmox</category><category>backups</category><category>alerts</category><category>dead-man switch</category><category>disk space</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Full disk. Failed backup. Tonight. That is the version of the story nobody sees coming, because the drive still has room on Monday and the job still runs on Tuesday. By the time it fails, the thing you needed is gone, and the error email arrives at the worst possible moment.</p>
+<p>The book puts it plainly in Chapter 9: the most common cause of a failed job in the author's log is the backup storage filling up. A full disk is not a separate problem from a broken backup system. It is the backup system failing, just later, and with no warning unless you built one.</p>
+<p>The trap that makes it worse is the one the chapter names up front: alerting only on failure. A job that never runs never fails. The off-site rclone sync that stopped in February will not send a single error between then and the day you need it. The alert you need is not "something failed" but "nothing succeeded recently." A full disk is exactly the kind of quiet failure that fits that shape.</p>
+<h2 id="disk-space-is-a-backup-failure-in-waiting">Disk space is a backup failure in waiting</h2>
+<p>The chapter is direct about where to look. Proxmox shows storage usage on the Datacenter summary, and PBS shows datastore usage and has its own notification for it. The rule the book gives is simple: when the backup target passes 80 percent, either prune harder or buy a disk, and do it that week.</p>
+<p>That is the whole fix for the disk itself. Watch the number, and act on it before it hits the wall. The harder part is making sure you hear about it when the job finally does fail, which is the rest of this chapter.</p>
+<h2 id="set-up-proxmox-notifications-so-failures-reach-you">Set up Proxmox notifications so failures reach you</h2>
+<p>Since Proxmox VE 8.1 there is a proper notification system. Go to Datacenter, then Notifications. Targets are where notifications go: SMTP (your own mail account), Gotify, a generic webhook, or the local sendmail. The book uses a webhook to a self-hosted ntfy server with a push to a phone, because email from a homelab ends up in spam exactly when it matters.</p>
+<p>Matchers decide which events go to which target. The default matcher sends everything to the mail-to-root target. Add one for backups: match field type equals vzdump, severity error and warning, target the phone. Leave a second matcher sending info to email if you like a morning receipt.</p>
+<p>Then set every backup job's Notification mode to the notification system, or the matchers never see it. PBS has the same system under Configuration, then Notifications, for its own verify, prune, GC and sync jobs. Wire the sync job's failures to the same phone target, because the sync job is the off-site copy.</p>
+<h2 id="the-dead-man-switch-alert-when-nothing-succeeds">The dead-man switch: alert when nothing succeeds</h2>
+<p>For "nothing succeeded recently," use a check that expects a ping. A dead-man's switch service gives you a URL. Your job pings it on success. If the pings stop, you get a message.</p>
+<p>vzdump has hook scripts for exactly this. In /etc/vzdump.conf:</p>
+<pre><code>script: /usr/local/bin/vzdump-hook.sh</code></pre>
+<p>And the hook:</p>
+<pre><code>#!/bin/bash
+# vzdump calls this with the phase as $1
+URL=https://hc-ping.com/your-uuid-here
+case "$1" in
+  job-end)   curl -fsS -m 10 --retry 3 "$URL" &gt;/dev/null ;;
+  job-abort) curl -fsS -m 10 --retry 3 "$URL/fail" &gt;/dev/null ;;
+esac
+exit 0</code></pre>
+<p>Set the check's period to a day and its grace to a few hours. A night the job does not run, for any reason, becomes a phone notification by breakfast. Do the same for the rclone sync (a &amp;&amp; curl at the end of the cron line) and for the database dump timer.</p>
+<h2 id="the-backup-age-report">The backup-age report</h2>
+<p>Hooks tell you a job ran. They do not tell you it covered every guest, which is the Chapter 2 trap all over again. Once a week, a script on the node lists the newest backup of every guest and complains about any older than two days:</p>
+<pre><code>#!/bin/bash
+# newest backup per guest on a storage; flag any older than MAXAGE days
+STORE=pbs01; MAXAGE=2; now=$(date +%s)
+API=/nodes/$(hostname)/storage/$STORE/content
+pvesh get $API --content backup --output-format json \
+ | jq -r '.[] | "\(.vmid) \(.ctime)"' | sort -k1,1n -k2,2nr | sort -u -k1,1n \
+ | while read -r vmid ctime; do
+     age=$(( (now - ctime) / 86400 ))
+     [ "$age" -gt "$MAXAGE" ] &amp;&amp; echo "STALE: guest $vmid, last backup ${age}d"
+   done
+ids="$(qm list | awk 'NR&gt;1{print $1}') $(pct list | awk 'NR&gt;1{print $1}')"
+for id in $ids; do
+  pvesh get $API --content backup --vmid "$id" --output-format json \
+    | jq -e 'length &gt; 0' &gt;/dev/null || echo "NONE: guest $id has no backup"
+done</code></pre>
+<p>Send the output to ntfy or email only when it is not empty. The second loop is the important one: it catches a guest that has never been backed up at all, which is the gap that a hand-picked job list leaves.</p>
+<h2 id="home-assistant-watches-itself">Home Assistant watches itself</h2>
+<p>The Backup integration exposes sensors for the backup manager's state and the last successful automatic backup. An automation that fires when the last success is more than two days old closes the loop for the one system in the house that already knows how to send a notification to your phone:</p>
+<pre><code>alias: Backup is stale
+triggers:
+  - trigger: time
+    at: "09:00:00"
+conditions:
+  - condition: template
+    value_template: &gt;
+      {% set last = states('sensor.backup_last_successful_automatic_backup') %}
+      {{ (now() - last | as_datetime) &gt; timedelta(days=2) }}
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      message: "Home Assistant has not completed a backup in over two days."</code></pre>
+<p>Check the sensor's exact entity ID in Developer Tools, then States; it is created by the Backup integration once automatic backups are configured.</p>
+<h2 id="test-every-alert-path-once">Test every alert path once</h2>
+<p>The chapter ends with a warning worth taking seriously: test every alert path once by breaking something on purpose. Disable the backup job for a day and confirm the dead-man's switch fires. Point rclone at a bucket name that does not exist and confirm you hear about it. An alert you have never seen fire is in the same category as a backup you have never restored. A full disk is the failure you are most likely to meet, and the alert for it is the one you are most likely to have never tested.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Notification targets set up (phone push plus email) with a matcher for vzdump warnings and errors</li><li>Every backup job on the notification system, on Proxmox and on PBS</li><li>A dead-man's switch pinged by the vzdump hook, the rclone sync and the database dump timer</li><li>A weekly backup-age report that also lists guests with no backup at all</li><li>A Home Assistant automation that complains when its own backup is stale</li><li>Backup storage usage watched, with 80 percent as the act-now line</li><li>Every alert path deliberately triggered once</li></ul><p><a href="https://payhip.com/b/1iHXQ">Go deeper: Never Lose Your Data</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Two-Node Proxmox HA Fences Itself: The QDevice Fix</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/two-node-proxmox-ha-fences-itself-the-qdevice-fix/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/two-node-proxmox-ha-fences-itself-the-qdevice-fix/</guid>
 <pubDate>Mon, 14 Dec 2026 12:30:00 -0500</pubDate><description>A two-node Proxmox cluster with HA enabled destroys itself on a single node failure. The QDevice adds a third vote so the survivor stays quorate. Commands included.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>proxmox</category><category>ha</category><category>qdevice</category><category>quorum</category><category>corosync</category><category>two-node-cluster</category>
@@ -1071,17 +1136,5 @@ android {
 <p>Wireless networks require one SSID per zone. Map each Wi-Fi name to its corresponding VLAN ID. For instance, "Home" maps to VLAN 10, and "Home-IoT" maps to VLAN 30. On the guest network, enable client isolation, sometimes called AP isolation or guest mode. This prevents guest devices from reaching each other on the same access point, a restriction the firewall cannot enforce because that traffic never leaves the access point.</p>
 <p>Be aware that many IoT devices only speak 2.4 GHz and may dislike WPA3 or band steering. If a device fails to join, configure the IoT network for 2.4 GHz with WPA2 rather than weakening the security of your trusted network. This keeps the secure zone robust while accommodating older hardware.</p>
 <h2 id="checklist-vlans">Checklist: VLANs</h2>
-<ul><li>Address plan table written, third octet matching the VLAN ID</li><li>VLAN devices created on the right parent, assigned, enabled, addressed</li><li>DHCP running on each network that needs it</li><li>Switch: trunk to firewall, access point and hosts; access ports for devices</li><li>VLAN 1 removed from every port that does not need it</li><li>One SSID per wireless zone, tagged; client isolation on guest</li><li>Proxmox bridge VLAN-aware; firewall NIC untagged, guests tagged</li><li>A test device on each VLAN gets the right address from the right range</li></ul><p><a href="https://payhip.com/b/k6WMS">Go deeper: Lock Down Your Home Network</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Luma OS is in alpha. Start with a VM.</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/luma-os-alpha-what-to-try-in-a-vm/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/luma-os-alpha-what-to-try-in-a-vm/</guid>
-<pubDate>Thu, 19 Nov 2026 12:30:00 -0500</pubDate><description>What Luma is, how to try it without replacing your operating system, and what the Earshot and Hartmann Office build shows about making apps for it.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/luma-launch/luma-start-in-a-vm-og.webp" type="image/jpeg" length="0"/>
-<category>luma</category><category>linux</category><category>homelab</category><category>virtualization</category><category>flatpak</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/luma-launch/luma-start-in-a-vm-og.webp" alt=""></p><p>If you’re curious about Luma, don’t start by replacing the OS on the computer you depend on. Start with a virtual machine. <a href="https://simplyluma.com/">Luma</a> is a free, open-source operating system designed to span computers, tablets and phones. The <a href="https://simplyluma.com/try">Try Luma tool</a> lets you explore it from a Mac, Windows or Linux computer while leaving your existing system in place.</p>
-<h2 id="what-alpha-means-here">What “alpha” means here</h2>
-<p>The <a href="https://simplyluma.com/blog/alpha">Luma team calls this an alpha</a>. Different devices and apps can be at different stages. Treat a successful test in one VM as evidence for that VM, not a compatibility guarantee for your laptop, phone or tablet. Keep important files in your host system and stick to test data on your first pass. Use <a href="https://simplyluma.com/download">Luma’s download page</a> if you’re considering a native install, and check the instructions for your specific device first.</p>
-<h2 id="a-first-session-that-tells-you-something">A first session that tells you something</h2>
-<ol><li>Open <a href="https://simplyluma.com/try">Try Luma</a> on your current computer and start the virtual environment. Write down the guest build and architecture when you test something you may want to try again later.</li><li>Open <a href="https://simplyluma.com/depot">Depot</a>, Luma’s app catalog, and try an app already listed there. For a GitHub Flatpak, use the release notes and match the package to the guest architecture. Don’t assume a Depot draft is an install link.</li><li>Pick one real task with disposable data: play a podcast episode or edit a small document. Close and reopen the app and see what it remembers. That’s a better check than simply seeing a window open.</li></ol>
-<h2 id="two-apps-we-ve-been-building-for-it">Two apps we’ve been building for it</h2>
-<p><a href="https://chartmann1590.github.io/homelab-the-right-way/posts/earshot-podcasts-on-luma/">Earshot</a> is a podcast player with direct RSS, a queue and saved playback position. In our original x86_64 Luma VM, we used it to follow Homelab the Right Way, play an episode, and reopen the same episode at the saved position. That’s a guest test; it doesn’t tell us how Bluetooth or playback behaves on every device.</p>
-<p><a href="https://chartmann1590.github.io/homelab-the-right-way/posts/hartmann-office-documents-spreadsheets-slides-on-luma/">Hartmann Office</a> has local document, spreadsheet and slide editors. It uses OpenDocument files and is built for Luma’s interface. Both projects have public GitHub releases you can reach from <a href="https://chartmann1590.github.io/homelab-the-right-way/apps/#luma">our Apps page</a>. We checked that the newer ARM packages import; we’re not calling that an ARM device test, or calling either app available in Depot.</p>
-<p>If you’re building instead of browsing, use <a href="https://hub.simplyluma.com/developer">Luma’s developer docs</a> for the SDK and packaging guide. My recommendation for a first look: spend it in a VM with one app and one task. You’ll learn more from whether an episode resumes or a file opens cleanly than from how many screens you click through.</p><p><a href="https://chartmann1590.github.io/homelab-the-right-way/apps/#luma">See the Luma apps</a></p>]]></content:encoded></item>
+<ul><li>Address plan table written, third octet matching the VLAN ID</li><li>VLAN devices created on the right parent, assigned, enabled, addressed</li><li>DHCP running on each network that needs it</li><li>Switch: trunk to firewall, access point and hosts; access ports for devices</li><li>VLAN 1 removed from every port that does not need it</li><li>One SSID per wireless zone, tagged; client isolation on guest</li><li>Proxmox bridge VLAN-aware; firewall NIC untagged, guests tagged</li><li>A test device on each VLAN gets the right address from the right range</li></ul><p><a href="https://payhip.com/b/k6WMS">Go deeper: Lock Down Your Home Network</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
