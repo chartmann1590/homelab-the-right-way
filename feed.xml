@@ -1,9 +1,88 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Tue, 15 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Wed, 16 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>A Full Disk Is Tonight&#x27;s Failed Backup</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/a-full-disk-is-tonight-s-failed-backup/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/a-full-disk-is-tonight-s-failed-backup/</guid>
+<item><title>Play rejected a permission you never added: it came from a library</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/play-rejected-a-permission-you-never-added-it-came-from-a/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/play-rejected-a-permission-you-never-added-it-came-from-a/</guid>
+<pubDate>Wed, 16 Dec 2026 12:30:00 -0500</pubDate><description>A dependency merged a permission into your release build that you never wrote. Find it in the merged manifest, strip it with tools:node=&quot;remove&quot;, and reach for the Photo Picker instead of READ_MEDIA_IMAGES when it is enough.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>android</category><category>google-play</category><category>permissions</category><category>manifest-merge</category><category>photo-picker</category><category>foreground-services</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Play rejected an update for a permission you never added. You searched your own <code>AndroidManifest.xml</code>, found nothing alarming, and still could not work out where it came from. The trap is that the file you searched is not the file that ships. Your manifest is one input of several, libraries contribute permissions, services and receivers, and the merged result is what Play reviews.</p>
+<p>This bites because the permission usually arrives silently. A dependency declares it in its own library manifest, the merger folds it into the release build, and nothing in your source code hints that it is there. The book's framing of this is blunt: the surprise is rarely a permission you added, it is one a library merged into your manifest.</p>
+<h2 id="the-permission-lives-in-the-merged-manifest-not-your-source-file">The permission lives in the merged manifest, not your source file</h2>
+<p>The fix starts with looking at the right artifact. Check the permissions in the built release, not the source:</p>
+<pre><code>apkanalyzer manifest permissions app/build/outputs/apk/release/app-release.apk</code></pre>
+<p>In Android Studio, open your manifest and switch to the Merged Manifest tab; it shows each entry and which library contributed it. That tab is the fastest way to see a permission you did not write sitting in the build, and to trace it back to the dependency that pulled it in.</p>
+<h2 id="strip-a-permission-a-library-adds-and-you-do-not-need">Strip a permission a library adds and you do not need</h2>
+<p>Once you know a merged-in permission has no job, remove it with <code>tools:node="remove"</code>. The book's example removes a video permission a dependency contributed:</p>
+<pre><code>&lt;manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"&gt;
+
+    &lt;uses-permission android:name="android.permission.READ_MEDIA_VIDEO"
+        tools:node="remove" /&gt;
+&lt;/manifest&gt;</code></pre>
+<p>The case note in the book is the clearest example of why this matters. Play Console refused to send a CaptionBurn update with the issue "Use alternative system pickers for photos / videos": the live bundle requested <code>READ_MEDIA_VIDEO</code>. The app already chose videos with <code>PickVisualMedia</code>, so the permission had no job. The fix removed it from the build, and the current manifest strips every media and storage permission a library might merge in (<code>READ_MEDIA_IMAGES</code>, <code>READ_MEDIA_VIDEO</code>, <code>READ_MEDIA_VISUAL_USER_SELECTED</code>, <code>READ_EXTERNAL_STORAGE</code>, <code>WRITE_EXTERNAL_STORAGE</code>) with <code>tools:node="remove"</code>. One detail worth knowing: the Photo and video permissions declaration page kept listing the old permission from the live bundle until the new release went live.</p>
+<h2 id="use-the-photo-picker-instead-of-read-media-images">Use the Photo Picker instead of READ_MEDIA_IMAGES</h2>
+<p>The decision for each restricted permission starts with a narrower option that needs no permission and no declaration. For photos and videos, that option is the Android Photo Picker. Play Console Help ("Understanding Restricted Permissions with minimum scope alternatives", checked October 2026) says apps targeting Android 13 or later may only request <code>READ_MEDIA_IMAGES</code> and <code>READ_MEDIA_VIDEO</code> if system pickers like the Android Photo Picker are not sufficient for core functionality, and that full compliance became mandatory on May 28, 2025. Gallery-type apps that manage all of a user's photos qualify. An app that lets the user choose a picture to edit, attach or upload does not; a custom picker does not automatically qualify either.</p>
+<p>The photo picker needs no permission at all. With <code>androidx.activity</code> 1.7.0 or higher, in Compose:</p>
+<pre><code>@Composable
+fun AvatarPicker(onPicked: (Uri) -&gt; Unit) {
+    val pickMedia = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -&gt;
+        if (uri != null) onPicked(uri)   // null when the user backs out
+    }
+    Button(onClick = {
+        pickMedia.launch(
+            PickVisualMediaRequest(
+                ActivityResultContracts.PickVisualMedia.ImageOnly
+            )
+        )
+    }) { Text("Choose photo") }
+}</code></pre>
+<p>On devices without the picker, the library falls back to <code>ACTION_OPEN_DOCUMENT</code> on its own. Use <code>PickMultipleVisualMedia(maxItems)</code> for several items. By default, access to a picked item lasts until the device restarts or the app stops; if you upload in the background, persist it:</p>
+<pre><code>context.contentResolver.takePersistableUriPermission(
+    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+)</code></pre>
+<p>The picker grants access to exactly what the user selects and nothing else. No permission prompt, no declaration, nothing to justify in Play Console.</p>
+<h2 id="foreground-services-need-a-type-a-permission-and-a-declaration">Foreground services need a type, a permission, and a declaration</h2>
+<p>Since Android 14, every foreground service must declare a type, and most types need a matching permission. Play Console Help ("Understanding foreground service and full-screen intent requirements") adds a declaration on the App content page for apps targeting Android 14 and above: for each type, describe the feature, the user impact if the task is deferred or interrupted, and link a video showing how the user triggers it.</p>
+<pre><code>&lt;uses-permission android:name="android.permission.FOREGROUND_SERVICE" /&gt;
+&lt;uses-permission
+    android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" /&gt;
+&lt;uses-permission android:name="android.permission.POST_NOTIFICATIONS" /&gt;
+
+&lt;application&gt;
+    &lt;service
+        android:name=".sync.UploadService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" /&gt;
+&lt;/application&gt;</code></pre>
+<pre><code>ServiceCompat.startForeground(
+    this, NOTIFICATION_ID, notification,
+    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+)</code></pre>
+<p>WorkManager can run long work as a foreground service, but its own <code>SystemForegroundService</code> does not declare a type. The book's case note describes merging the types its workers use into that service: <code>android:foregroundServiceType="dataSync|mediaProcessing"</code> with <code>tools:node="merge"</code>, with the comment "network model downloads = dataSync, on-device transcode/burn = mediaProcessing". The Policy deadlines page lists one upcoming change here: geofencing is being removed as an approved foreground service use case (January 27, 2027); the Geofence API is the replacement.</p>
+<h2 id="exact-alarms-all-files-access-background-location-and-ad-id">Exact alarms, all files access, background location, and AD_ID</h2>
+<p>From "Schedule exact alarms are denied by default" on developer.android.com: <code>SCHEDULE_EXACT_ALARM</code> is no longer pre-granted to most newly installed apps targeting Android 13 or higher on Android 14 devices, so check before scheduling and send the user to the settings screen if needed. Calendar and alarm clock apps can use <code>USE_EXACT_ALARM</code>, which is granted on install, but apps cannot publish with it unless they qualify under the policy.</p>
+<pre><code>val alarmManager = context.getSystemService(AlarmManager::class.java)
+if (Build.VERSION.SDK_INT &gt;= Build.VERSION_CODES.S &amp;&amp;
+    !alarmManager.canScheduleExactAlarms()
+) {
+    context.startActivity(
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            Uri.parse("package:${context.packageName}"))
+    )
+} else {
+    alarmManager.setExactAndAllowWhileIdle(
+        AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent
+    )
+}</code></pre>
+<p>Most "remind me later" features do not need an exact alarm at all: the same page points to inexact alarms (<code>setAndAllowWhileIdle()</code>) and WorkManager for scheduled background work.</p>
+<p>All files access (<code>MANAGE_EXTERNAL_STORAGE</code>) applies to apps targeting Android 11 or later. If the app does not need it, Play Console Help says you must remove it from the manifest. Background location (<code>ACCESS_BACKGROUND_LOCATION</code>) needs a permissions declaration form, a video demonstration, a prominent in-app disclosure, and a privacy policy both in the app and on the store listing.</p>
+<p>For the advertising ID, the Play Console Help page "Advertising ID" says apps that target Android 13 or above and use the advertising ID must declare <code>com.google.android.gms.permission.AD_ID</code>. The Google Mobile Ads SDK already declares it in its library manifest, so it merges in automatically when you use that SDK. Keep your Play Console advertising ID declaration consistent with what the app ships. Dosely's Wear bundle shows the failure mode: Play Console warned that an active artifact, the Wear OS bundle, lacked the <code>AD_ID</code> permission while the phone manifest had it, and the fix added <code>AD_ID</code> to the Wear manifest and uploaded a new Wear bundle that replaced the old one on its testing track, which was what kept the warning alive.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Permissions read from the merged manifest of the release build, not the source file</li><li>Unused library permissions removed with <code>tools:node="remove"</code></li><li>Media chosen with the photo picker; no <code>READ_MEDIA_*</code> unless the app is gallery-type</li><li>Every foreground service has a type, its permission, and a Play Console declaration with a video</li><li>Exact alarms only where the timing truly matters; <code>canScheduleExactAlarms()</code> checked</li><li>No <code>MANAGE_EXTERNAL_STORAGE</code> or background location without a declaration and a real core need</li><li><code>AD_ID</code> present in every bundle that uses the advertising ID, and the declaration matches</li></ul><p><a href="https://payhip.com/b/YcoD4">Go deeper: Pass Google Play Review</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>A Full Disk Is Tonight&#x27;s Failed Backup</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/a-full-disk-is-tonight-s-failed-backup/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/a-full-disk-is-tonight-s-failed-backup/</guid>
 <pubDate>Tue, 15 Dec 2026 12:30:00 -0500</pubDate><description>Disk space on backup targets and hosts is a failure in waiting. Watch usage, set an 80 percent act-now line, and alert when nothing succeeds.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>monitoring</category><category>proxmox</category><category>backups</category><category>alerts</category><category>dead-man switch</category><category>disk space</category>
@@ -1113,28 +1192,5 @@ android {
 <p>Once your build types are configured, you can use Jetpack Macrobenchmark to measure what users actually experience. Macrobenchmark drives interactions like app startup, scrolling, animations, and navigation from a separate test module. It installs the app, controls compilation, kills and restarts it, and runs your interaction many times. It reports metrics such as time to initial display and frame durations, plus a Perfetto trace of every iteration.</p>
 <p>The book provides a table that maps questions to tools. For "How long does startup take, really?" and "Does scrolling drop frames?", the correct tool is Macrobenchmark combined with <code>StartupTimingMetric</code> or <code>FrameTimingMetric</code>. For "Where did the time go?", you should use a Perfetto trace generated by Macrobenchmark or the profiler. If you are asking "Is this one function slow?", you might consider Microbenchmark, but only after a trace has shown that a specific function matters. Most startup and jank problems are not about one hot function, so Macrobenchmark is the right first tool for release-like builds.</p>
 <h2 id="checklist">Checklist</h2>
-<ul><li>Verify your macrobenchmark module uses the <code>com.android.test</code> plugin.</li><li>Ensure the app module has a <code>benchmark</code> build type that inherits from <code>release</code>.</li><li>Confirm the <code>benchmark</code> build type uses the debug signing config.</li><li>Check that the app includes the `` tag via the Android Studio template.</li><li>Use Macrobenchmark for startup, scrolling, and animation metrics on release-like builds.</li><li>Reserve Layout Inspector for finding recomposition issues in debug builds only.</li><li>Use Microbenchmark only after traces identify specific slow functions.</li><li>Take dependency versions from the module template rather than copying fixed versions.</li></ul><p><a href="https://payhip.com/b/4nGE6">Go deeper: Fast by Default</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Trunk, access, PVID: the only VLAN words that matter</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/trunk-access-pvid-the-only-vlan-words-that-matter/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/trunk-access-pvid-the-only-vlan-words-that-matter/</guid>
-<pubDate>Fri, 20 Nov 2026 12:30:00 -0500</pubDate><description>Stop guessing about switch ports. Learn how to configure tagged trunks and untagged access ports correctly to isolate IoT, trusted, and guest networks from day one.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>networking</category><category>vlans</category><category>switch</category><category>firewall</category><category>homelab</category><category>security</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most new home lab builders size their VLAN strategy for the devices they have today. That is the trap. A single desktop computer looks fine on a generic network, so a flat setup feels generous on day one, and nothing about it looks wrong until a smart plug or a guest device quietly compromises the entire segment.</p>
-<p>The book <em>Lock Down Your Home Network</em> opens its networking chapter with exactly this, under a heading that sums it up: <em>VLANs from the Wire Up</em>. This post covers the three words that fix it—trunk, access, and PVID—and why leaving VLAN 1 active is a critical failure. It explains how to map physical cables to logical networks so that separation is real, not cosmetic.</p>
-<p>One caveat, straight from the book: this guidance assumes you are using a managed switch and a firewall capable of routing multiple interfaces. If your hardware does not support tagging, these steps will not apply. Always check your switch manual for specific menu names, as the logic remains the same even if the clicks differ.</p>
-<h2 id="the-trap-assuming-ports-just-work">The trap: assuming ports just work</h2>
-<p>VLANs fail in one of two ways. Either the tag never makes it from the firewall to the device, because a switch port or hypervisor bridge strips it, leaving the device on the wrong network. Or the tag is optional where it should not be, allowing a port that should only carry IoT traffic to also accept the trusted network. Both failures come from not knowing which port is tagged, which is untagged, and why.</p>
-<p>The IEEE 802.1Q standard adds a 4-byte tag to each Ethernet frame. Inside that tag is a 12-bit VLAN ID, meaning IDs run from 1 to 4094. A switch uses these tags to keep traffic separate. When a frame leaves through a port belonging to one VLAN only, the switch removes the tag so the end device sees plain Ethernet. Understanding this mechanism is the difference between isolation and chaos.</p>
-<h2 id="the-fix-trunk-access-and-pvid">The fix: trunk, access, and PVID</h2>
-<p>Every switch port falls into one of two categories. An access port belongs to exactly one VLAN. Frames leave without a tag and arrive without one. The switch assigns incoming frames to the port's VLAN, often called the PVID or native VLAN. You use these for ordinary devices like TVs, printers, and desktops that do not understand tagging.</p>
-<p>A trunk port carries several VLANs. Each frame is tagged with its ID as it travels between network devices that understand tags. You use trunks between the firewall and switch, switch to switch, switch to access point, or switch to a virtualization host like Proxmox.</p>
-<p>The critical rule for trunks is that they can carry one VLAN untagged. Keep that untagged VLAN to the management VLAN or nothing at all. Never leave VLAN 1, the default on almost every switch, carrying anything you care about. If a port is an access port, it must be removed from VLAN 1 entirely to prevent accidental leakage.</p>
-<h2 id="the-setup-firewall-switch-and-guests">The setup: firewall, switch, and guests</h2>
-<p>Start with an address plan. Write down your VLANs, names, subnets, and DHCP ranges in a table. For example, VLAN 10 for TRUSTED at 192.168.10.0/24, VLAN 30 for IOT at 192.168.30.0/24, and VLAN 99 for MGMT at 192.168.99.0/24. Keep this table next to your switch while you configure it.</p>
-<p>On the firewall, create a VLAN device for each network. Set the parent interface to the physical port connecting to the switch, set the tag to the VLAN ID, and assign an IP address. Enable the interface and configure DHCP ranges where needed. By default, OPNsense blocks all traffic on new interfaces until you add rules, which is the correct secure starting point.</p>
-<p>On the managed switch, configure the ports based on their role. The port to the firewall must be a member of all five VLANs, tagged. The port to an access point should carry the wireless VLANs (like 10, 30, and 40) tagged, plus VLAN 99 untagged if the access point uses it for management. Ports to ordinary wired devices must be untagged members of exactly one VLAN and removed from VLAN 1.</p>
-<p>For virtualization, if you use Proxmox, ensure the bridge is VLAN-aware. In <code>/etc/network/interfaces</code>, set <code>bridge-vlan-aware yes</code> and define the VLAN IDs. Connect the firewall VM with no VLAN tag on its network card so it receives all tagged frames, while ordinary guests receive a specific tag on their virtual NICs.</p>
-<h2 id="the-wireless-layer-ssids-and-isolation">The wireless layer: SSIDs and isolation</h2>
-<p>Wireless networks require one SSID per zone. Map each Wi-Fi name to its corresponding VLAN ID. For instance, "Home" maps to VLAN 10, and "Home-IoT" maps to VLAN 30. On the guest network, enable client isolation, sometimes called AP isolation or guest mode. This prevents guest devices from reaching each other on the same access point, a restriction the firewall cannot enforce because that traffic never leaves the access point.</p>
-<p>Be aware that many IoT devices only speak 2.4 GHz and may dislike WPA3 or band steering. If a device fails to join, configure the IoT network for 2.4 GHz with WPA2 rather than weakening the security of your trusted network. This keeps the secure zone robust while accommodating older hardware.</p>
-<h2 id="checklist-vlans">Checklist: VLANs</h2>
-<ul><li>Address plan table written, third octet matching the VLAN ID</li><li>VLAN devices created on the right parent, assigned, enabled, addressed</li><li>DHCP running on each network that needs it</li><li>Switch: trunk to firewall, access point and hosts; access ports for devices</li><li>VLAN 1 removed from every port that does not need it</li><li>One SSID per wireless zone, tagged; client isolation on guest</li><li>Proxmox bridge VLAN-aware; firewall NIC untagged, guests tagged</li><li>A test device on each VLAN gets the right address from the right range</li></ul><p><a href="https://payhip.com/b/k6WMS">Go deeper: Lock Down Your Home Network</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>Verify your macrobenchmark module uses the <code>com.android.test</code> plugin.</li><li>Ensure the app module has a <code>benchmark</code> build type that inherits from <code>release</code>.</li><li>Confirm the <code>benchmark</code> build type uses the debug signing config.</li><li>Check that the app includes the `` tag via the Android Studio template.</li><li>Use Macrobenchmark for startup, scrolling, and animation metrics on release-like builds.</li><li>Reserve Layout Inspector for finding recomposition issues in debug builds only.</li><li>Use Microbenchmark only after traces identify specific slow functions.</li><li>Take dependency versions from the module template rather than copying fixed versions.</li></ul><p><a href="https://payhip.com/b/4nGE6">Go deeper: Fast by Default</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
