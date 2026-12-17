@@ -1,9 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Wed, 16 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Thu, 17 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Play rejected a permission you never added: it came from a library</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/play-rejected-a-permission-you-never-added-it-came-from-a/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/play-rejected-a-permission-you-never-added-it-came-from-a/</guid>
+<item><title>Context is the memory you forget to count when sizing a local LLM</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/context-is-the-memory-you-forget-to-count-when-sizing-a/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/context-is-the-memory-you-forget-to-count-when-sizing-a/</guid>
+<pubDate>Thu, 17 Dec 2026 12:30:00 -0500</pubDate><description>KV cache, parallel requests, and the arithmetic that turns a model that fits on paper into one that spills to RAM. How to size context before you pull a model.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>ollama</category><category>kv-cache</category><category>context-window</category><category>gpu-memory</category><category>quantization</category><category>local-llm</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most people size a local LLM by looking at the file size. The model page says 4.9 GB, the card has 8 GB of VRAM, so it fits. That is the trap. The file size is only one of three pieces of the memory budget, and the piece people skip is the one that grows the most: the KV cache, the memory the model reserves for every token in the conversation it can see at once.</p>
+<p>The chapter "Models and Sizing" in the book <em>Private AI at Home</em> lays out the full estimate — weights, KV cache, overhead — and walks through the arithmetic for one model so you can do it yourself before you pull a single file.</p>
+<h2 id="what-the-kv-cache-actually-is">What the KV cache actually is</h2>
+<p>The context window is how many tokens the model can see at once: your system prompt, the conversation so far, any retrieved documents, and the answer it is writing. A token is a word or a piece of one — short common words are often a single token, longer ones are split into several.</p>
+<p>The model keeps a KV cache for every token in that window. For each token it stores a key and a value vector in every layer. The size per token comes straight from the model's architecture:</p>
+<pre><code>KV bytes per token = 2 (key and value) x layers x KV heads x head size x bytes per number</code></pre>
+<p>For Llama 3.1 8B the published configuration has 32 layers, 8 key-value heads and a head size of 128. With the cache stored in 16-bit numbers (2 bytes), that works out to:</p>
+<pre><code>2 x 32 x 8 x 128 x 2 bytes = 131,072 bytes, about 0.13 MB per token</code></pre>
+<p>From there the cost scales linearly with context length:</p>
+<div class="table"><table><thead><tr><th>Context</th><th>KV cache</th></tr></thead><tbody><tr><td>4,096 tokens</td><td>about 0.54 GB</td></tr><tr><td>8,192 tokens</td><td>about 1.07 GB</td></tr><tr><td>32,768 tokens</td><td>about 4.29 GB</td></tr><tr><td>131,072 tokens</td><td>about 17.2 GB</td></tr></tbody></table></div>
+<p>That last line is the full context Llama 3.1 supports, and its cache alone is bigger than the 16-bit model. Long context is not free.</p>
+<h2 id="the-trap-picking-a-context-length-that-eats-the-card">The trap: picking a context length that eats the card</h2>
+<p>Ollama picks a default context from the card's memory: its context-length page lists 4k tokens below 24 GiB of VRAM, 32k from 24 to 48 GiB and 256k at 48 GiB or more. On a card with modest memory, the default may be conservative enough that you do not notice the problem. On a bigger card it can be aggressive enough that the cache alone pushes the model into system RAM.</p>
+<p>The fix is to decide the context length you actually need before you pull a model, and to add the cache to your estimate. The chapter gives a worked table for Llama 3.1 8B at Q4_K_M as context grows, with an assumed 1 GB of overhead:</p>
+<div class="table"><table><thead><tr><th>Context</th><th>KV cache</th><th>Estimate (f16 cache)</th><th>Estimate (q8_0 cache)</th></tr></thead><tbody><tr><td>4,096</td><td>0.5 GB</td><td>about 6.4 GB</td><td>about 6.2 GB</td></tr><tr><td>8,192</td><td>1.1 GB</td><td>about 7.0 GB</td><td>about 6.4 GB</td></tr><tr><td>32,768</td><td>4.3 GB</td><td>about 10.2 GB</td><td>about 8.0 GB</td></tr></tbody></table></div>
+<p>Read those against your card. An 8 GB card runs Q4_K_M comfortably at the default context and gets tight at 8K. A 12 GB card has room for 8K at Q5_K_M, or 32K with a quantized cache. A 16 GB card can hold Q8_0 at 8K.</p>
+<h2 id="the-trap-parallel-requests-multiply-context-silently">The trap: parallel requests multiply context silently</h2>
+<p>If you set <code>OLLAMA_NUM_PARALLEL=4</code>, Ollama's FAQ says the required memory scales with the number of parallel requests times the context length. Four parallel 8K conversations reserve as much cache as one 32K conversation. Nothing on the model page warns you about this, and the estimate you did on paper is now wrong by a factor of four.</p>
+<p>The fix is to multiply context by the number of parallel slots before you add it to the estimate. If you need four concurrent conversations at 8K each, the cache budget is 32K, not 8K.</p>
+<h2 id="the-fix-quantize-the-cache-not-just-the-weights">The fix: quantize the cache, not just the weights</h2>
+<p>Quantization shrinks the weights, but it can also shrink the KV cache. Ollama can store the cache in 8-bit numbers to halve it. Its FAQ lists f16 as the default, q8_0 as about half the memory with a very small loss in precision, and q4_0 as smaller still with a more noticeable loss. Quantized cache needs flash attention, which Ollama enables automatically where the hardware supports it.</p>
+<p>The environment variables for this are covered in Chapter 3 of the book. The practical effect: on a 12 GB card, switching from f16 to q8_0 cache at 32K context drops the estimate from about 10.2 GB to about 8.0 GB, which is the difference between spilling to RAM and fitting.</p>
+<h2 id="verify-with-ollama-ps-before-you-trust-the-estimate">Verify with ollama ps before you trust the estimate</h2>
+<p>Every estimate is a prediction. The chapter says to check it against reality: load the model with the context you plan to use, then run <code>ollama ps</code>. The SIZE column is what Ollama actually allocated, the CONTEXT column is the context it actually used, and the PROCESSOR column must say 100% GPU. If it shows a CPU/GPU split — like the 45%/55% split mentioned in the chapter's opening — pick a smaller quantization, a smaller context, or a smaller model.</p>
+<p>The estimate formula from the chapter is three things added together:</p>
+<ol><li><strong>Weights</strong>: the file size of the tag you pull.</li><li><strong>KV cache</strong>: per-token size times context length (times parallel requests).</li><li><strong>Overhead</strong>: compute buffers, the CUDA runtime, and whatever else sits on the card. This varies by model, backend, and driver; the worked examples assume about 1 GB, and you confirm the real number on your own machine.</li></ol>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Know your card's VRAM and whether it is on Ollama's supported list</li><li>Pick Q4_K_M first and move up only with memory to spare</li><li>Estimate weights + KV cache + overhead before you pull a model</li><li>Know the context length you need, and that parallel requests multiply it</li><li>Check <code>ollama ps</code> for SIZE and 100% GPU after loading</li><li>Read the license of every model you build on</li></ul><p><a href="https://payhip.com/b/71LQ2">Go deeper: Private AI at Home</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Play rejected a permission you never added: it came from a library</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/play-rejected-a-permission-you-never-added-it-came-from-a/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/play-rejected-a-permission-you-never-added-it-came-from-a/</guid>
 <pubDate>Wed, 16 Dec 2026 12:30:00 -0500</pubDate><description>A dependency merged a permission into your release build that you never wrote. Find it in the merged manifest, strip it with tools:node=&quot;remove&quot;, and reach for the Photo Picker instead of READ_MEDIA_IMAGES when it is enough.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>android</category><category>google-play</category><category>permissions</category><category>manifest-merge</category><category>photo-picker</category><category>foreground-services</category>
@@ -1128,69 +1159,5 @@ done
 <ul><li><a href="https://www.theregister.com/security/2026/11/16/noisytcp-bug-gives-linux-servers-a-remote-crash-problem-11-years-in-the-making/5310144">NoisyTCP bug gives Linux servers a remote crash problem 11 years in the making</a> (The Register, 2026-11-16)</li><li><a href="https://www.phoronix.com/news/Multi-Kernel-mklinux-7.0-mk5">Multikernel Linux Comes To ARM64, mklinux 7.0-mk5 Released</a> (Phoronix, 2026-11-18)</li><li><a href="https://www.bleepingcomputer.com/news/security/apache-warns-of-roller-rce-vulnerability-exploited-in-attacks/">Apache warns of Roller RCE vulnerability exploited in attacks</a> (BleepingComputer, 2026-11-18)</li><li><a href="https://lwn.net/Articles/1107606/">Kernel prepatch 7.4-rc3</a> (LWN, 2026-11-16)</li></ul>
 <h2 id="links">Links</h2>
 <ul><li>The book: <a href="https://payhip.com/HomelabtheRightWay">the ebooks, with free sample chapters</a></li><li><a href="https://homelab-the-right-way.printful.me/">Merch</a></li><li><a href="https://chartmann1590.github.io/homelab-the-right-way/newsletter/">The free weekly email</a></li><li><a href="https://www.youtube.com/@HomelabTheRightWay">YouTube</a></li><li>App spot: Aria, search its name on Google Play</li></ul>
-<p>As an Amazon Associate the show earns from qualifying purchases.</p><p><a href="https://payhip.com/b/ZcsXi">Go deeper: Automate Your Homelab</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Trap: Using Debug Builds for Performance Benchmarks</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/trap-using-debug-builds-for-performance-benchmarks/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/trap-using-debug-builds-for-performance-benchmarks/</guid>
-<pubDate>Sat, 21 Nov 2026 12:30:00 -0500</pubDate><description>You might measure performance using debug builds, but these contain overhead that skews results. Learn why you must use profileable release builds and the exact Gradle configuration to get accurate data.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>android</category><category>benchmarking</category><category>profiling</category><category>gradle</category><category>performance</category><category>macrobenchmark</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most developers pick the tool they know first rather than the question they need answered. This leads to a specific, expensive trap: measuring performance using debug builds. Debug builds contain instrumentation and overhead that distort timing data. When you run benchmarks on these builds, you are not measuring how your app performs for users; you are measuring how fast it runs with extra diagnostic baggage attached. The result is misleading data that looks good in testing but fails in production.</p>
-<p>The chapter "The Tools" in the book <em>Fast by Default</em> provides a map of which tool answers which question. It explicitly states that modern Android Studio versions can profile either a debuggable build with complete data or a profileable release build with low overhead. The rule is strict: use the low-overhead mode for anything about time; use complete data only when you need detail a profileable build cannot give, such as a heap dump with full allocation tracking. If you are measuring startup time, frame durations, or scrolling performance, you must use a release-like build that includes the `` tag.</p>
-<h2 id="the-trap-benchmarking-debug-builds">The trap: benchmarking debug builds</h2>
-<p>The easiest way to start a benchmark is to run a test against your current build configuration. However, if you do not explicitly configure a separate benchmark build type, Android Studio may default to running tests against a debuggable variant. Debug builds include extensive logging and instrumentation that slow down execution. This overhead masks the true performance characteristics of your code. You might see acceptable frame times in development but encounter jank in production because the release build lacks the safety nets and includes optimizations that change timing behavior.</p>
-<p>The book warns that Layout Inspector shows recomposition counts for debuggable builds, so it is a diagnostic tool, not a measuring tool. You should use it to find what recomposes, then confirm the effect on frame times with Macrobenchmark on a release build. This distinction applies to all timing measurements. If you want to know how long startup takes or if scrolling drops frames, you must use Macrobenchmark against a release-like build.</p>
-<h2 id="the-fix-configure-the-benchmark-module-correctly">The fix: configure the benchmark module correctly</h2>
-<p>To avoid this trap, you need to set up a separate <code>com.android.test</code> module that targets your app module. This module handles the installation, control, and execution of benchmarks against a real release-like build. The book provides the exact Gradle configuration required for this setup. You must define the plugin IDs, namespace, and dependencies in your macrobenchmark module's <code>build.gradle.kts</code> file.</p>
-<pre><code>// macrobenchmark/build.gradle.kts
-plugins {
-    id("com.android.test")
-    id("org.jetbrains.kotlin.android")
-}
-android {
-    namespace = "com.example.fieldnotes.macrobenchmark"
-    compileSdk = 36
-
-    defaultConfig {
-        minSdk = 28
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-    targetProjectPath = ":app"
-    experimentalProperties["android.experimental.self-instrumenting"] = true
-    buildTypes {
-        create("benchmark") {
-            isDebuggable = true
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += listOf("release")
-        }
-    }
-}
-dependencies {
-    implementation("androidx.test.ext:junit:1.3.0")
-    implementation("androidx.benchmark:benchmark-macro-junit4:1.5.0")
-}</code></pre>
-<p>Notice that the benchmark module is debuggable, not the app. This allows the test runner to instrument the benchmark code while keeping the target app close to a real release state. The book also notes that you should take whatever the module template generates for your Android Studio version rather than copying test library versions from a book, as these move independently.</p>
-<h2 id="the-fix-configure-the-app-build-type">The fix: configure the app build type</h2>
-<p>The next step is to ensure the target app module includes a matching benchmark build type. This build type must be a copy of the release build but signed with the debug key. This allows it to install on your test device without requiring your upload key, while still retaining the optimizations and lack of debug instrumentation found in the release variant.</p>
-<p>Add the following configuration to your app module's <code>build.gradle.kts</code>:</p>
-<pre><code>// app/build.gradle.kts
-android {
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro")
-        }
-        create("benchmark") {
-            initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += listOf("release")
-        }
-    }
-}</code></pre>
-<p>This configuration ensures that when you run Macrobenchmark, it installs the app using the <code>benchmark</code> build type. This variant inherits <code>isMinifyEnabled</code> and <code>isShrinkResources</code> from release, meaning code is obfuscated and resources are shrunk. It also includes the `` tag, which Android Studio's Benchmark module template creates automatically. This tag tells the system to expose performance data without adding the overhead of full debug instrumentation.</p>
-<h2 id="the-fix-use-macrobenchmark-for-user-experience-metrics">The fix: use Macrobenchmark for user experience metrics</h2>
-<p>Once your build types are configured, you can use Jetpack Macrobenchmark to measure what users actually experience. Macrobenchmark drives interactions like app startup, scrolling, animations, and navigation from a separate test module. It installs the app, controls compilation, kills and restarts it, and runs your interaction many times. It reports metrics such as time to initial display and frame durations, plus a Perfetto trace of every iteration.</p>
-<p>The book provides a table that maps questions to tools. For "How long does startup take, really?" and "Does scrolling drop frames?", the correct tool is Macrobenchmark combined with <code>StartupTimingMetric</code> or <code>FrameTimingMetric</code>. For "Where did the time go?", you should use a Perfetto trace generated by Macrobenchmark or the profiler. If you are asking "Is this one function slow?", you might consider Microbenchmark, but only after a trace has shown that a specific function matters. Most startup and jank problems are not about one hot function, so Macrobenchmark is the right first tool for release-like builds.</p>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Verify your macrobenchmark module uses the <code>com.android.test</code> plugin.</li><li>Ensure the app module has a <code>benchmark</code> build type that inherits from <code>release</code>.</li><li>Confirm the <code>benchmark</code> build type uses the debug signing config.</li><li>Check that the app includes the `` tag via the Android Studio template.</li><li>Use Macrobenchmark for startup, scrolling, and animation metrics on release-like builds.</li><li>Reserve Layout Inspector for finding recomposition issues in debug builds only.</li><li>Use Microbenchmark only after traces identify specific slow functions.</li><li>Take dependency versions from the module template rather than copying fixed versions.</li></ul><p><a href="https://payhip.com/b/4nGE6">Go deeper: Fast by Default</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<p>As an Amazon Associate the show earns from qualifying purchases.</p><p><a href="https://payhip.com/b/ZcsXi">Go deeper: Automate Your Homelab</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
