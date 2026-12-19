@@ -1,9 +1,92 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Fri, 18 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sat, 19 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Lost Your Phone? Revoking Its VPN Access Is One Deleted Peer</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/lost-your-phone-revoking-its-vpn-access-is-one-deleted-peer/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/lost-your-phone-revoking-its-vpn-access-is-one-deleted-peer/</guid>
+<item><title>AdMob&#x27;s interstitial rules in plain English</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/admob-s-interstitial-rules-in-plain-english/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/admob-s-interstitial-rules-in-plain-english/</guid>
+<pubDate>Sat, 19 Dec 2026 12:30:00 -0500</pubDate><description>What AdMob actually forbids for interstitial ads, how to set a real frequency cap, and the two flags every ad call needs to check.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>admob</category><category>interstitial</category><category>android</category><category>ads</category><category>next-gen-sdk</category><category>monetization</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>An interstitial that fires on app launch, another when the user taps back, and a banner sitting one finger-width from the main button. Each one looks harmless in isolation. Together they produce accidental clicks, which AdMob treats as invalid traffic, and reviews that mention nothing but the ads.</p>
+<p>The trap is that none of those placements feel wrong while you are building them. You add an ad to the splash screen because there is nothing else on screen. You add one after a save because the user is "done". You never see the combination, because you test one screen at a time. AdMob's own implementation guidance is unusually concrete about this, and following it is also the cheapest insurance against a policy strike.</p>
+<h2 id="what-admob-forbids-for-interstitials">What AdMob forbids for interstitials</h2>
+<p>AdMob's help page "Disallowed interstitial implementations" lists the patterns that get apps flagged. In its words and in short:</p>
+<ul><li><strong>Not on app load or exit.</strong> Interstitials belong between pages of app content; for loading or returning to the app, Google recommends an app open ad instead.</li><li><strong>Not after every action.</strong> The page says you should place no more than one interstitial ad after every two user actions, and that this includes tapping the Back button. No interstitial immediately after another one was closed.</li><li><strong>Not in the way of navigation or the app's core content.</strong></li><li><strong>Not unexpectedly.</strong> An interstitial that appears while the user is focused on a task (playing, filling a form, reading) leads to accidental clicks. Show them only at logical breaks, and preload them so they do not pop up late, after the next screen has already appeared.</li></ul>
+<h3 id="the-fix-preload-then-show-at-a-break">The fix: preload, then show at a break</h3>
+<p>The last rule is the one most often broken by accident. If the ad is still loading when the user finishes a task, it pops up after the next screen has already appeared, which is exactly the "unexpected" case. Preload as soon as ads are ready, and only show at a natural break where a unit of work ends.</p>
+<h2 id="a-real-frequency-cap-not-a-vague-one">A real frequency cap, not a vague one</h2>
+<p>"Sometimes" is not a frequency cap. The book's example app (TipsyBuddy, a drink-logging app) shows how a small app turns that guidance into code. Its <code>app/src/main/java/com/tipsybuddy/app/ads/InterstitialAdManager.kt</code> keeps two caps and skips ads entirely for subscribers:</p>
+<pre><code>// From TipsyBuddy, ads/InterstitialAdManager.kt (Legacy SDK)
+/** Minimum drinks logged between interstitial attempts. */
+private const val MIN_ACTIONS_BETWEEN_SHOWS = 3
+/** Minimum wall-clock gap between successful shows. */
+private const val MIN_INTERVAL_MS = 90_000L</code></pre>
+<p>Its header comment states the rule that matters most: it "fails silently if an ad cannot load" and "never blocks drink logging". An ad that is not ready is skipped, not waited for. That is the whole design: the moment passes if no ad is ready, and a new one is preloaded for next time.</p>
+<h3 id="the-fix-two-counters-one-gate">The fix: two counters, one gate</h3>
+<p>The same idea, written against the Next-Gen API from Google's "Load a single interstitial ad" guide. Imports from <code>com.google.android.libraries.ads.mobile.sdk.*</code> are omitted; Android Studio adds them.</p>
+<pre><code>class InterstitialController(
+    private val adUnitId: String,
+    private val isAdFree: () -&gt; Boolean,
+) {
+    @Volatile private var ad: InterstitialAd? = null
+    @Volatile private var loading = false
+    private var actions = 0
+    private var lastShownAt = 0L
+
+    fun preload() {
+        if (isAdFree() || ad != null || loading) return
+        loading = true
+        InterstitialAd.load(
+            AdRequest.Builder(adUnitId).build(),
+            object : AdLoadCallback&lt;InterstitialAd&gt; {
+                override fun onAdLoaded(ad: InterstitialAd) {
+                    this@InterstitialController.ad = ad; loading = false
+                }
+                override fun onAdFailedToLoad(adError: LoadAdError) {
+                    loading = false   // try again at the next natural break
+                }
+            },
+        )
+    }
+
+    /** Call at a natural break, e.g. after an item is saved. Main thread. */
+    fun onNaturalBreak(activity: Activity) {
+        if (isAdFree()) return
+        actions++
+        val ready = ad
+        val now = SystemClock.elapsedRealtime()
+
+        val allowed = actions &gt;= MIN_ACTIONS &amp;&amp;
+            now - lastShownAt &gt;= MIN_INTERVAL_MS
+        if (ready == null || !allowed) { preload(); return }
+
+        ready.adEventCallback = object : InterstitialAdEventCallback {
+            override fun onAdDismissedFullScreenContent() { preload() }
+            override fun onAdFailedToShowFullScreenContent(
+                fullScreenContentError: FullScreenContentError
+            ) { preload() }
+        }
+        ad = null
+        actions = 0
+        lastShownAt = now
+        ready.show(activity)
+    }
+
+    companion object {
+        const val MIN_ACTIONS = 3   // stricter than AdMob's two-action floor
+        const val MIN_INTERVAL_MS = 90_000L
+    }
+}</code></pre>
+<p>Call <code>preload()</code> once ads are ready (the <code>adsReady</code> flag from the earlier chapter on the SDK) and <code>onNaturalBreak()</code> from the place in your UI where a unit of work ends. Note that <code>MIN_ACTIONS = 3</code> is deliberately stricter than AdMob's two-action floor. Next-Gen also offers an ad preloading API (<code>InterstitialAdPreloader</code>) that keeps a cache filled for you; at the time of writing Google's guide labels it beta.</p>
+<h2 id="every-ad-call-checks-the-same-two-flags">Every ad call checks the same two flags</h2>
+<p>A user who paid to remove ads must never see one again, and an app without consent must never request one. Put both checks in one place rather than sprinkling them through the codebase:</p>
+<pre><code>val showAds: Boolean get() = adsReady.value &amp;&amp; !entitlements.adFree.value</code></pre>
+<p>The entitlements object behind the second half of that line is built in a later chapter of the book. Until it exists, the safest move is to treat every ad call as if the user might be ad-free.</p>
+<h2 id="banners-and-rewarded-ads-briefly">Banners and rewarded ads, briefly</h2>
+<p>Banners have the same failure mode: they end up pressed against the primary button. Google's Next-Gen banner guide shows the Compose pattern — create the <code>AdView</code> in <code>remember</code>, show it with <code>AndroidView</code>, load it in a <code>LaunchedEffect</code>, destroy it in <code>DisposableEffect</code>. Put it in the <code>bottomBar</code> slot of your <code>Scaffold</code>, never inside a scrolling list next to tappable rows, and only compose it when <code>adsReady &amp;&amp; !isAdFree</code>. If you set a refresh rate on the ad unit in the AdMob UI, the guide says the SDK respects it and only refreshes while the banner is visible.</p>
+<p>Rewarded ads are the one format users ask for, as long as the offer is optional and the reward is delivered. Grant the reward only in <code>onUserEarnedReward</code>; a user who closes the ad early earns nothing, and your UI should say so plainly. If the reward is valuable, Google supports server-side verification callbacks so your server, not the app, confirms it.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>No interstitial on app load or exit; use an app open ad for those moments instead.</li><li>No more than one interstitial after every two user actions, counting Back button taps.</li><li>No interstitial immediately after another one was closed.</li><li>Show only at logical breaks, never while the user is playing, filling a form or reading.</li><li>Preload before the break, and skip the moment silently if nothing is loaded.</li><li>Set a real frequency cap: a minimum action count and a minimum wall-clock gap.</li><li>Check consent and remove-ads before every single ad call, in one place.</li><li>Add native and app open ads only after interstitial, banner and rewarded are working and measured.</li></ul><p><a href="https://payhip.com/b/zRXe3">Go deeper: Get Paid for Your Android App</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Lost Your Phone? Revoking Its VPN Access Is One Deleted Peer</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/lost-your-phone-revoking-its-vpn-access-is-one-deleted-peer/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/lost-your-phone-revoking-its-vpn-access-is-one-deleted-peer/</guid>
 <pubDate>Fri, 18 Dec 2026 12:30:00 -0500</pubDate><description>WireGuard on OPNsense uses a key pair per device, so revoking a lost phone means deleting its peer and applying. Here is how the setup works and why it stays simple.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>wireguard</category><category>opnsense</category><category>remote-access</category><category>network-security</category><category>vpn</category>
@@ -1090,53 +1173,5 @@ private fun acknowledge(purchase: Purchase) {
     }
 }</code></pre>
 <h2 id="checklist">Checklist</h2>
-<ul><li>Never treat <code>launchBillingFlow()</code> as a synchronous payment confirmation; the result arrives later in a listener.</li><li>Check <code>purchase.purchaseState</code> for <code>PENDING</code>; grant nothing and inform the user that payment is processing.</li><li>For <code>PURCHASED</code> states, verify the signature, grant the entitlement, and acknowledge the purchase immediately.</li><li>Call <code>queryPurchasesAsync</code> for both <code>INAPP</code> and <code>SUBS</code> types every time the app starts or resumes to catch missed events.</li><li>Ensure your <code>BillingClient</code> uses <code>enableAutoServiceReconnection()</code> to handle network drops automatically.</li><li>Use <code>setObfuscatedAccountId()</code> when launching flows to help Google detect fraud and attribute purchases correctly; never pass readable data like email addresses.</li><li>Test using license testers in Play Console with test payment methods that simulate delays, declines, or chargebacks.</li><li>Verify your library version against Google's deprecation deadlines; as of October 2026, new apps require version 8 or later, with 9.1.0 being the current stable release.</li></ul><p><a href="https://payhip.com/b/zRXe3">Go deeper: Get Paid for Your Android App</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>One Disk for Everything Is One Bad Day Away</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/one-disk-for-everything-is-one-bad-day-away/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/one-disk-for-everything-is-one-bad-day-away/</guid>
-<pubDate>Wed, 25 Nov 2026 12:30:00 -0500</pubDate><description>Separate your system and data onto two physical drives to prevent a single hardware failure from destroying your server and photos simultaneously.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>homelab</category><category>proxmox</category><category>immich</category><category>hardware</category><category>backup</category><category>storage</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most new homelabbers size their first server by the apps they want to run today. That is the trap. A single SSD holding Proxmox, every container, and your entire photo library looks simple on day one, and nothing about it looks wrong until that drive wears out or fills up. Then you lose the server and the data at the same moment, and the restore needs the very disk that died.</p>
-<p>The book <em>Self-Host Your Life</em> opens its hardware chapter with exactly this warning under a heading that sums it up: <em>the trap: one disk, one container, one bad day</em>. This post covers the layout rule, how to separate system from data, and the exact VM configuration that keeps your photos safe when the OS disk fails.</p>
-<p>One caveat, straight from the book: this guidance assumes you are building a foundation with Proxmox on a used business mini PC or similar hardware. If you already run services in LXC containers, the advice differs slightly, but the core principle of separating system and data remains critical for anyone starting out.</p>
-<h2 id="the-rule-two-physical-drives-not-one-partition">The rule: two physical drives, not one partition</h2>
-<p>The most common beginner layout is a single SSD holding Proxmox, the containers, and every photo you own. It works until that SSD wears out or the filesystem fills up. Then you lose the server and the data at the same moment. The fix is to use two physical drives with distinct roles:</p>
-<ul><li>Drive 1, a small SSD (256 to 512 GB): Proxmox itself and the virtual disks of your guests. Databases live here because they need fast, local storage.</li><li>Drive 2, a large HDD or SSD: your photo library, Nextcloud files, and backups that are waiting to go elsewhere. This is the drive that grows.</li></ul>
-<p>The second trap is subtler but equally dangerous. Immich’s own documentation says it runs well in a full virtual machine and that Docker inside an LXC container is not recommended, possible only for advanced users. While some run Immich in an LXC and it works, others spend evenings untangling permissions problems that a VM would never have had. If this is your first build, follow the recommendation to use a VM.</p>
-<p>One VM with Docker is easier to back up, update, and reason about than three hand-built containers, and it is exactly what the Immich and Nextcloud projects test against. The recommended VM size requires at least 4 vCPUs and 8 GB of RAM, though 12 to 16 GB is comfortable if you run multiple apps.</p>
-<h3 id="the-trap-ignoring-cpu-instruction-sets">The trap: ignoring CPU instruction sets</h3>
-<p>Immich alone asks for 6 GB of RAM minimum and 8 GB recommended, but the hardware requirement that catches people out is the CPU. Its machine-learning container needs a CPU with the x86-64-v2 instruction level. Anything from about 2012 onward has it, but in Proxmox you must set the VM’s CPU type to <code>host</code> or <code>x86-64-v2-AES</code>. The default on recent Proxmox installations is often correct, but if you select an older generic model, the container will fail to start.</p>
-<p>This setting matters because modern consumer CPUs include features required for efficient image processing. If you do not set the CPU type correctly, you may spend time debugging why Immich refuses to launch, when the issue is simply a mismatch between the virtual hardware definition and the physical chip’s capabilities.</p>
-<h3 id="the-fix-create-the-vm-from-the-shell">The fix: create the VM from the shell</h3>
-<p>To implement the two-drive strategy, you must create a Debian 13 virtual machine that explicitly attaches both drives. Download the Debian 13 netinst ISO to your Proxmox ISO storage, then create the VM from the Proxmox shell. Adjust storage names to your own configuration; for example, use <code>local-lvm</code> for the SSD and <code>tank</code> for the big drive.</p>
-<p>The command below sets up a VM named <code>docker01</code> with 12 GB of RAM, 4 cores, and the correct CPU type. It attaches the system disk to the SSD storage and the data disk to the large drive storage. The <code>--onboot 1</code> flag ensures the VM starts automatically if Proxmox reboots.</p>
-<pre><code>qm create 201 --name docker01 --memory 12288 --cores 4 \
-  --cpu host --machine q35 --bios ovmf \
-  --efidisk0 local-lvm:1,efitype=4m \
-  --scsihw virtio-scsi-single \
-  --scsi0 local-lvm:100,ssd=1,discard=on,iothread=1 \
-  --scsi1 tank:1000,iothread=1 \
-  --net0 virtio,bridge=vmbr0 --agent enabled=1 \
-  --ide2 local:iso/debian-13-amd64-netinst.iso,media=cdrom \
-  --boot order='scsi0;ide2' --onboot 1
-qm start 201</code></pre>
-<p>Install Debian with no desktop environment and only "SSH server" and "standard system utilities" ticked. After the first boot, install the guest agent and Docker from Docker’s own repository. The distro’s <code>docker.io</code> package is older, and Immich’s documentation warns against it.</p>
-<pre><code>apt update &amp;&amp; apt install -y qemu-guest-agent curl
-systemctl enable --now qemu-guest-agent
-curl -fsSL https://get.docker.com -o get-docker.sh
-sh get-docker.sh
-docker compose version</code></pre>
-<p>Read <code>get-docker.sh</code> before you run it; it is a short script, and it is good practice never to pipe an unread script into a root shell. If you prefer, Docker’s documentation lists the manual apt repository steps for Debian.</p>
-<h3 id="the-trap-relying-on-drive-order-instead-of-labels">The trap: relying on drive order instead of labels</h3>
-<p>Inside the VM, the second disk shows up as <code>/dev/sdb</code>. Formatting it once and mounting it by its label ensures that a reordered disk never mounts in the wrong place. If you mount by device name alone, a reboot might swap the identifiers, causing your system to boot without data or mount the OS drive into your photo folder.</p>
-<p>The <code>nofail</code> option matters significantly here. If the data disk ever goes missing, the VM still boots and you can fix it over SSH instead of from a rescue console. Without <code>nofail</code>, a missing data disk could prevent the entire system from booting, leaving you locked out until you physically access the machine.</p>
-<p>Format the data disk once and mount it by its label using these commands:</p>
-<pre><code>mkfs.ext4 -L data /dev/sdb
-mkdir -p /srv/data
-echo "LABEL=data /srv/data ext4 defaults,nofail 0 2" &gt;&gt; /etc/fstab
-mount -a &amp;&amp; df -h /srv/data
-mkdir -p /srv/data/{immich,nextcloud,backups}</code></pre>
-<p>If you insist on LXC containers instead of a VM, set two features on the container and keep it unprivileged. However, put the database on container-local storage, not on a bind-mounted share, and expect to solve the odd permissions puzzle. It is a perfectly good setup once it is stable, but it is a poor place to learn.</p>
-<pre><code>pct set 143 --features nesting=1,keyctl=1
-pct reboot 143</code></pre>
-<h2 id="checklist-foundation">Checklist: foundation</h2>
-<p>☐ System and guest disks on an SSD; photos and files on a separate data drive ☐ One Debian 13 VM as the Docker host, CPU type host or x86-64-v2-AES ☐ At least 8 GB of RAM for the VM (12 GB or more if you run all three apps) ☐ Docker installed from Docker's repository; docker compose version works ☐ Data disk mounted by label with nofail, and df -h shows it ☐ The VM starts at boot (--onboot 1) and the guest agent is running</p><p><a href="https://payhip.com/b/Ut72a">Go deeper: Self-Host Your Life</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>Never treat <code>launchBillingFlow()</code> as a synchronous payment confirmation; the result arrives later in a listener.</li><li>Check <code>purchase.purchaseState</code> for <code>PENDING</code>; grant nothing and inform the user that payment is processing.</li><li>For <code>PURCHASED</code> states, verify the signature, grant the entitlement, and acknowledge the purchase immediately.</li><li>Call <code>queryPurchasesAsync</code> for both <code>INAPP</code> and <code>SUBS</code> types every time the app starts or resumes to catch missed events.</li><li>Ensure your <code>BillingClient</code> uses <code>enableAutoServiceReconnection()</code> to handle network drops automatically.</li><li>Use <code>setObfuscatedAccountId()</code> when launching flows to help Google detect fraud and attribute purchases correctly; never pass readable data like email addresses.</li><li>Test using license testers in Play Console with test payment methods that simulate delays, declines, or chargebacks.</li><li>Verify your library version against Google's deprecation deadlines; as of October 2026, new apps require version 8 or later, with 9.1.0 being the current stable release.</li></ul><p><a href="https://payhip.com/b/zRXe3">Go deeper: Get Paid for Your Android App</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
