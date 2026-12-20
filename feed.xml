@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sat, 19 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sun, 20 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>AdMob&#x27;s interstitial rules in plain English</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/admob-s-interstitial-rules-in-plain-english/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/admob-s-interstitial-rules-in-plain-english/</guid>
+<item><title>Podcast, episode 10: Compose Without the Confusion — Kotlin You Actually Need, Thinking in Composables, Layouts That Behave</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-10-compose-without-the-confusion/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-10-compose-without-the-confusion/</guid>
+<pubDate>Sun, 20 Dec 2026 12:30:00 -0500</pubDate><description>Episode 10 of the Homelab the Right Way Podcast: three AI hosts on Kotlin You Actually Need, Thinking in Composables, Layouts That Behave from the book Compose Without the Confusion, plus this week&#x27;s tech news and the SkyPulse app. Player, chapters, sources and links.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>podcast</category><category>homelab</category><category>monitoring</category><category>self-hosting</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>We dig into the book Compose Without the Confusion, covering the Kotlin essentials you actually need, the mental shift to thinking in Composables, how layouts behave under constraints, taming state management, and writing Previews and Compose UI Tests. We also catch up on news including a reverse-engineered Broadcom BCM47622 Wi-Fi driver for Linux, WAGO joining Works with Home Assistant, a compact WeAct ESP32-S31 board with WiFi 6, BLE 5.4, and Zigbee/Thread, and an open-source project that splits a single GeForce RTX 3090 across four virtual machines without Nvidia's vGPU license. Plus, we check out the app SkyPulse.</p>
+<p><strong>A note on the hosts:</strong> Maya, Sam and Theo are fictional AI hosts. Their voices and the script are AI-generated. Every technical fact in the episode comes from the Homelab the Right Way books (this week: <em>Compose Without the Confusion</em>); the news segment cites its sources below.</p>
+<h2 id="chapters">Chapters</h2>
+<ul><li>00:00 — Cold open: this week</li><li>01:47 — New tech this week</li><li>06:55 — Kotlin You Actually Need</li><li>13:36 — Thinking in Composables</li><li>22:14 — Layouts That Behave</li><li>27:53 — State Without the Confusion</li><li>36:06 — App spot: SkyPulse</li><li>37:59 — Listener question: Previews and Compose UI Tests</li><li>44:27 — Merch, ebooks and the newsletter</li><li>48:09 — Outro: three takeaways</li></ul>
+<h2 id="new-tech-this-week-with-sources">New tech this week, with sources</h2>
+<ul><li><a href="https://www.phoronix.com/news/Linux-BRCMAX-RFC-Driver">BRCMAX Linux Driver Posted For Reverse-Engineered Broadcom BCM47622 802.11ax MAC</a> (Phoronix, 2026-12-14)</li><li><a href="https://www.home-assistant.io/blog/2026/12/10/wago-joins-works-with-home-assistant/">WAGO joins Works with Home Assistant</a> (Home Assistant, 2026-12-10)</li><li><a href="https://www.cnx-software.com/2026/12/07/weact-esp32-s31-core-board-a-compact-wifi-6-ble-5-4-and-zigbee-thread-board-with-44-gpio-pins/">WeAct ESP32-S31 Core Board – A Compact WiFi 6, BLE 5.4, and Zigbee/Thread board with 44 GPIO pins</a> (CNX Software, 2026-12-07)</li><li><a href="https://www.tomshardware.com/pc-components/gpus/open-source-project-splits-one-geforce-rtx-3090-between-four-virtual-machines-without-nvidias-vgpu-license-developers-tests-show-near-passthrough-cuda-speed-but-a-third-less-opengl-performance">Open-source project splits one GeForce RTX 3090 between four virtual machines without Nvidia’s vGPU license</a> (Tom's Hardware, 2026-12-14)</li></ul>
+<h2 id="links">Links</h2>
+<ul><li>The book: <a href="https://payhip.com/HomelabtheRightWay">the ebooks, with free sample chapters</a></li><li><a href="https://homelab-the-right-way.printful.me/">Merch</a></li><li><a href="https://chartmann1590.github.io/homelab-the-right-way/newsletter/">The free weekly email</a></li><li><a href="https://www.youtube.com/@HomelabTheRightWay">YouTube</a></li><li>App spot: SkyPulse, search its name on Google Play</li></ul>
+<p>As an Amazon Associate the show earns from qualifying purchases.</p><p><a href="https://payhip.com/b/fNO53">Go deeper: Compose Without the Confusion</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>AdMob&#x27;s interstitial rules in plain English</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/admob-s-interstitial-rules-in-plain-english/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/admob-s-interstitial-rules-in-plain-english/</guid>
 <pubDate>Sat, 19 Dec 2026 12:30:00 -0500</pubDate><description>What AdMob actually forbids for interstitial ads, how to set a real frequency cap, and the two flags every ad call needs to check.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>admob</category><category>interstitial</category><category>android</category><category>ads</category><category>next-gen-sdk</category><category>monetization</category>
@@ -1069,109 +1081,5 @@ enum class Role { System, User, Assistant }</code></pre>
 <ul><li><a href="https://payhip.com/b/aMB6c">Everything Bundle: all 23 ebooks, $89</a></li><li><a href="https://payhip.com/b/yVteh">Homelab Bundle: 14 ebooks, $59</a></li><li><a href="https://payhip.com/b/CFiT9">Android Bundle: 9 ebooks, $49</a></li></ul>
 <h2 id="how-to-use-the-code">How to use the code</h2>
 <p>Add any book or bundle to your cart on <a href="https://payhip.com/HomelabtheRightWay">the Payhip store</a>, and enter the code in the coupon box at checkout; the discount comes off before you pay. Every book is a PDF and EPUB, and every book has a free sample (the cover, the full table of contents and one complete chapter), so you can read a chapter before you buy.</p>
-<p>From December 1 the store switches to a smaller holiday code for the rest of the month, but 40% is the biggest discount of the year and it ends Monday night.</p><p><a href="https://payhip.com/b/mJKnI">Go deeper: Homelab the Right Way</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Google refunds your purchase if you skip this one call</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/google-refunds-your-purchase-if-you-skip-this-one-call/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/google-refunds-your-purchase-if-you-skip-this-one-call/</guid>
-<pubDate>Thu, 26 Nov 2026 12:30:00 -0500</pubDate><description>Stop treating launchBillingFlow as a synchronous checkout. Learn why PENDING states require no action, how to verify and acknowledge within three days, and why querying purchases on every start is mandatory to avoid automatic refunds.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>android</category><category>billing</category><category>google play</category><category>app development</category><category>payments</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>The purchase isn't done when <code>launchBillingFlow</code> returns. That is the trap. Most developers treat the return value of that function as a confirmation that the user has paid. It is not. The result arrives later in a listener, sometimes after the app was closed, sometimes as <code>PENDING</code>, and sometimes from a different device. If you grant entitlements immediately or skip the final confirmation step, Google's integration guide states that the purchase is automatically refunded and the entitlement revoked.</p>
-<p>The book <em>Get Paid for Your Android App</em> opens its billing chapter with exactly this warning under the heading "The trap". This post covers the lifecycle of a purchase, the specific handling required for <code>PENDING</code> states, and the mandatory refresh call that keeps your app compliant.</p>
-<p>One caveat, straight from the book: this guidance applies to Play Billing Library 9.1.0 (June 18, 2026) and later. Versions have strict deadlines; starting a new integration today means using version 9.1.0, which buys you until August 31, 2028. The author's TextPilot app serves as a real example of these deadlines arriving, where policy status required target API 36 and Billing 8.0.0.</p>
-<h2 id="the-trap-assuming-launchbillingflow-returns-paid">The trap: assuming launchBillingFlow returns "paid"</h2>
-<p>The most common mistake is treating <code>launchBillingFlow()</code> like a checkout that returns a synchronous "paid" status. It does not. The result arrives asynchronously in a listener. This delay introduces several risks. The payment might come back as <code>PENDING</code> if the user selects a delayed method like cash or certain wallets. If you grant access immediately, you risk giving away features for free if the payment fails later. Furthermore, the purchase event might arrive after the app has been closed, or it might originate from a different device where the user logged in with their Google account.</p>
-<p>Google gives every major version of the library a two-year life. If you are upgrading old code, note that version 8.0.0 removed several methods including <code>queryPurchaseHistory()</code> and <code>querySkuDetailsAsync()</code>. Version 9.0.0 changed the response for a blocked Play Store from <code>ERROR</code> to <code>BILLING_UNAVAILABLE</code>, and the library's <code>targetSdkVersion</code> became 35. You must ensure your client is connected properly before attempting any billing operations.</p>
-<pre><code>// BillingRepository.kt
-import com.android.billingclient.api.BillingClient.BillingResponseCode
-class BillingRepository(context: Context, private val scope: CoroutineScope) :
-    PurchasesUpdatedListener {
-
-    private val _purchases = MutableStateFlow&lt;List&lt;Purchase&gt;&gt;(emptyList())
-    val purchases: StateFlow&lt;List&lt;Purchase&gt;&gt; = _purchases
-
-    private val client = BillingClient.newBuilder(context)
-        .setListener(this)
-        .enablePendingPurchases(
-            PendingPurchasesParams.newBuilder()
-                .enableOneTimeProducts()
-                .build()
-        )
-        .enableAutoServiceReconnection()
-        .build()
-
-    fun connect() {
-        if (client.isReady) { refreshPurchases(); return }
-        client.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) {
-                if (result.responseCode == BillingResponseCode.OK) {
-                    refreshPurchases()
-                }
-             }
-             override fun onBillingServiceDisconnected() {
-                 // Auto reconnection handles retries; nothing to do here.
-             }
-        })
-    }
-
-    override fun onPurchasesUpdated(
-        result: BillingResult,
-        purchases: List&lt;Purchase&gt;?,
-    ) {
-        when (result.responseCode) {
-            BillingResponseCode.OK -&gt; purchases?.forEach(::process)
-            BillingResponseCode.USER_CANCELED -&gt; Unit
-            else -&gt; Log.w(TAG, "Update error ${result.responseCode}")
-        }
-    }
-    // refreshPurchases(), process() and acknowledge() follow below.
-    private companion object { const val TAG = "Billing" }
-}</code></pre>
-<h2 id="the-trap-granting-access-for-pending-purchases">The trap: granting access for PENDING purchases</h2>
-<p>When the listener returns a purchase with state <code>PENDING</code>, you must not grant any entitlements. A <code>PENDING</code> state means the user has started paying by a delayed method, but the transaction is not yet complete. Google's integration guide explicitly states that if your app does not acknowledge a purchase within three days, it is automatically refunded and the entitlement revoked.</p>
-<p>The lifecycle of a purchase requires you to verify the signature on your server (if you have one), grant the entitlement for <code>PURCHASED</code> states, and then acknowledge the purchase. For consumables like coins or credits, you consume them instead, which both acknowledges the purchase and allows the user to buy it again. A remove-ads unlock is never consumed.</p>
-<pre><code>private fun process(purchase: Purchase) {
-    when (purchase.purchaseState) {
-        Purchase.PurchaseState.PENDING -&gt; {
-            // Tell the user payment is pending. Grant nothing.
-        }
-
-        Purchase.PurchaseState.PURCHASED -&gt; {
-            // 1. Verify (on your server if you have one, Chapter 7).
-            // 2. Grant the entitlement (Chapter 6).
-            // 3. Acknowledge, unless it is a consumable you consume instead.
-            if (!purchase.isAcknowledged) acknowledge(purchase)
-        }
-        else -&gt; Unit
-    }
-    _purchases.update { current -&gt;
-        val token = purchase.purchaseToken
-        current.filterNot { it.purchaseToken == token } + purchase
-    }
-}
-
-private fun acknowledge(purchase: Purchase) {
-    val params = AcknowledgePurchaseParams.newBuilder()
-        .setPurchaseToken(purchase.purchaseToken)
-        .build()
-    client.acknowledgePurchase(params) { result -&gt;
-        if (result.responseCode != BillingResponseCode.OK) {
-            Log.w(TAG, "Ack failed ${result.responseCode}; retry on refresh")
-        }
-    }
-}</code></pre>
-<h2 id="the-trap-trusting-only-the-listener">The trap: trusting only the listener</h2>
-<p>Google lists several cases where the listener will miss a purchase. The network might drop after payment, the user might have bought something on another device, or a promotion might have been redeemed outside the app. A pending payment might also complete while the app was closed. Relying solely on <code>onPurchasesUpdated</code> is insufficient because it does not cover these offline or cross-device scenarios.</p>
-<p>The fix is to call <code>queryPurchasesAsync</code> on every start and whenever the app returns to the foreground. This one refresh also retries failed acknowledgements, keeping them well inside the three-day window. Because <code>process()</code> acknowledges anything not yet acknowledged, this periodic check ensures that no purchase remains in a limbo state that triggers an automatic refund.</p>
-<pre><code>fun refreshPurchases() {
-    val types = listOf(ProductType.INAPP, ProductType.SUBS)
-    types.forEach { type -&gt;
-        client.queryPurchasesAsync(
-            QueryPurchasesParams.newBuilder().setProductType(type).build()
-        ) { result, list -&gt;
-            if (result.responseCode == BillingResponseCode.OK) {
-                list.forEach(::process)
-            }
-        }
-    }
-}</code></pre>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Never treat <code>launchBillingFlow()</code> as a synchronous payment confirmation; the result arrives later in a listener.</li><li>Check <code>purchase.purchaseState</code> for <code>PENDING</code>; grant nothing and inform the user that payment is processing.</li><li>For <code>PURCHASED</code> states, verify the signature, grant the entitlement, and acknowledge the purchase immediately.</li><li>Call <code>queryPurchasesAsync</code> for both <code>INAPP</code> and <code>SUBS</code> types every time the app starts or resumes to catch missed events.</li><li>Ensure your <code>BillingClient</code> uses <code>enableAutoServiceReconnection()</code> to handle network drops automatically.</li><li>Use <code>setObfuscatedAccountId()</code> when launching flows to help Google detect fraud and attribute purchases correctly; never pass readable data like email addresses.</li><li>Test using license testers in Play Console with test payment methods that simulate delays, declines, or chargebacks.</li><li>Verify your library version against Google's deprecation deadlines; as of October 2026, new apps require version 8 or later, with 9.1.0 being the current stable release.</li></ul><p><a href="https://payhip.com/b/zRXe3">Go deeper: Get Paid for Your Android App</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<p>From December 1 the store switches to a smaller holiday code for the rest of the month, but 40% is the biggest discount of the year and it ends Monday night.</p><p><a href="https://payhip.com/b/mJKnI">Go deeper: Homelab the Right Way</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
