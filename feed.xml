@@ -1,9 +1,91 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Sun, 20 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Mon, 21 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Podcast, episode 10: From Zero to Jetpack Compose — Kotlin essentials, layouts, state, and testing</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-10-compose-without-the-confusion/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-10-compose-without-the-confusion/</guid>
+<item><title>Turtle tank sensors in Home Assistant, no code</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/turtle-tank-sensors-in-home-assistant-no-code/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/turtle-tank-sensors-in-home-assistant-no-code/</guid>
+<pubDate>Mon, 21 Dec 2026 12:30:00 -0500</pubDate><description>ESPHome turns the same turtle tank wiring into Home Assistant sensors without writing firmware. Covers the YAML, the alerts, and the smart plug tip.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>home assistant</category><category>esphome</category><category>turtle tank</category><category>water temperature</category><category>tds</category><category>turbidity</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>The usual assumption is that getting tank readings into Home Assistant means writing firmware, maintaining a server, and wiring up a cloud relay. That is the trap, and it bites because the hardware you already have for the tank does not need any of it. The ESP32 on your bench, the DS18B20 probe, the TDS board, the voltage divider on the turbidity pin: all of that works as-is. What changes is only the software running on the board.</p>
+<p>The book lays out two routes into Home Assistant. Route A replaces the firmware entirely with ESPHome and talks to Home Assistant directly. Route B keeps the existing firmware and a Worker, and Home Assistant polls a read-only route. This post covers Route A, because it is the one the book recommends if you are starting from Home Assistant.</p>
+<h2 id="route-a-esphome-the-same-wiring-no-code">Route A: ESPHome, the same wiring, no code</h2>
+<p>ESPHome is the add-on that turns a YAML file into firmware and flashes it from the browser. The wiring from Chapter 3 does not change at all. You write the YAML, ESPHome compiles it, and the board appears in Home Assistant as a device with three sensors updating every 30 seconds.</p>
+<p>The YAML for this exact pin map looks like this:</p>
+<pre><code>esphome:
+  name: turtle-water
+
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+api:
+  encryption:
+    key: !secret api_key
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+one_wire:
+  - platform: gpio
+    pin: GPIO6            # XIAO D4
+
+sensor:
+  - platform: dallas_temp
+    name: "Tank water temperature"
+    update_interval: 30s
+    filters:
+      - filter_out: 85.0
+      - filter_out: -127.0
+
+  - platform: adc
+    pin: GPIO3            # XIAO D1, TDS board A
+    name: "Tank TDS volts"
+    attenuation: 12db
+    update_interval: 30s
+    filters:
+      - median:
+          window_size: 15
+          send_every: 10
+
+  - platform: adc
+    pin: GPIO4            # XIAO D2, divider output
+    name: "Tank turbidity volts"
+    attenuation: 12db
+    update_interval: 30s
+    filters:
+      - multiply: 5.0     # the divider ratio
+      - median:
+          window_size: 15
+          send_every: 10</code></pre>
+<h3 id="what-each-block-does">What each block does</h3>
+<p>The <code>esphome:</code> name is the device's name in Home Assistant and on the network. The <code>esp32:</code> board name is the same one PlatformIO uses, and <code>framework: esp-idf</code> is the current recommendation for the C3. The <code>wifi:</code>, <code>api:</code>, and <code>ota:</code> blocks cover the three things every ESPHome device needs: network access, the encrypted link to Home Assistant, and over-the-air updates. The <code>!secret</code> values live in ESPHome's secrets file, not in the YAML itself.</p>
+<p>The <code>one_wire:</code> block sets up the 1-Wire bus on GPIO6 (the XIAO's D4 pin). The <code>dallas_temp</code> sensor then finds the probe on that bus automatically.</p>
+<h3 id="the-filters-that-matter">The filters that matter</h3>
+<p>The two <code>filter_out</code> lines on the temperature sensor drop the DS18B20's 85 °C power-on value and its −127 °C unplugged value. These are the same rejections the Chapter 4 firmware does, and without them you get bogus readings every time the board boots or the probe is disconnected.</p>
+<p>Each <code>adc</code> sensor reads a pin with <code>attenuation: 12db</code>, which sets the range to up to about 2.5 V. The median filter keeps the middle of 15 reads and reports every 10 reads, smoothing out noise. On the turbidity pin, <code>multiply: 5.0</code> undoes the voltage divider, the same job as the <code>TURB_RATIO</code> constant in the firmware.</p>
+<h3 id="what-you-get">What you get</h3>
+<p>Three entities with 30-second updates, the same median filtering as the firmware route, the same rejection of bad DS18B20 values, and OTA updates for free. From there, the maths from Chapter 6 becomes two template sensors in Home Assistant, one for ppm and one for clarity, with the calibration constants as input numbers on the dashboard so you can calibrate from your phone.</p>
+<h2 id="route-b-keep-the-worker-mirror-the-numbers">Route B: keep the Worker, mirror the numbers</h2>
+<p>If a Worker is already running from the Chapter 4 build, you do not have to throw anything away. Add a tiny read-only route that takes the sensor key and returns just the latest reading, then point a Home Assistant REST sensor at it. It sends the header and reads <code>temp_c</code>, <code>tds_ppm</code>, and <code>clarity</code> from the JSON every five minutes.</p>
+<p>The app's own status route will not work for this, because it sits behind the emailed-code cookie. The new route has to be separate and unauthenticated beyond the sensor key.</p>
+<h2 id="automations-worth-having">Automations worth having</h2>
+<p>Whichever route you pick, the alerts from Chapter 6 become ordinary Home Assistant automations.</p>
+<h3 id="temperature-out-of-band">Temperature out of band</h3>
+<p>Set up a numeric state trigger that fires below 73 or above 85 °F. Add a <code>for: 10 minutes</code> condition so one odd reading does not page you, and send a notification to your phone. If the heater is on a smart plug, the same automation can turn it off above 85 °F. That is the one thing the Worker version cannot do.</p>
+<h3 id="water-change-reminder">Water change reminder</h3>
+<p>Use an input button that stores the current TDS into an input number. Add a template sensor for "TDS above baseline" and set an alert at +300 ppm. This gives you a concrete, measured trigger instead of a calendar reminder that might fire after the water is already bad.</p>
+<h3 id="uvb-bulb">UVB bulb</h3>
+<p>There is nothing to sense here, but a six-monthly Home Assistant calendar reminder to check the bulb's date is worth setting up.</p>
+<h2 id="the-smart-plug-tip">The smart plug tip</h2>
+<p>The book's advice on the heater is worth following even if you never automate it: put the heater on a smart plug with energy monitoring. A heater that draws zero watts in a cold tank has failed, and that reading arrives before the water cools. The smart plug tells you the heater stopped working while there is still time to react.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Flash ESPHome onto the same ESP32 board used for the tank sensors; no wiring changes needed</li><li>Use <code>seeed_xiao_esp32c3</code> as the board name and <code>esp-idf</code> as the framework</li><li>Set <code>filter_out: 85.0</code> and <code>filter_out: -127.0</code> on the DS18B20 to reject power-on and unplugged values</li><li>Apply <code>attenuation: 12db</code> on both ADC pins for the up-to-2.5 V range</li><li>Add <code>multiply: 5.0</code> on the turbidity pin to undo the voltage divider</li><li>Use a median filter with <code>window_size: 15</code> and <code>send_every: 10</code> on both ADC sensors</li><li>Set temperature alerts with a <code>for: 10 minutes</code> condition to avoid false pages</li><li>Put the heater on a smart plug with energy monitoring so a dead heater is caught before the water cools</li></ul><p><a href="https://payhip.com/b/k0nzS">Go deeper: Smart Turtle Tank</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Podcast, episode 10: From Zero to Jetpack Compose — Kotlin essentials, layouts, state, and testing</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-10-compose-without-the-confusion/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/podcast-ep-10-compose-without-the-confusion/</guid>
 <pubDate>Sun, 20 Dec 2026 12:30:00 -0500</pubDate><description>Episode 10 of the Homelab the Right Way Podcast: three AI hosts on Kotlin You Actually Need, Thinking in Composables, Layouts That Behave from the book Compose Without the Confusion, plus this week&#x27;s tech news and the SkyPulse app. Player, chapters, sources and links.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>podcast</category><category>homelab</category><category>monitoring</category><category>self-hosting</category>
@@ -1052,55 +1134,5 @@ iface vmbr1 inet manual
 <p>Check the drip loops are still loops. Every cable gets a U-shaped drip loop below the box, so water runs off the bottom of the loop instead of walking along the cable into the electronics. Glance at the 7-day chart. A TDS line that climbs faster than last week indicates more feeding or less filtering. This visual check complements the automated alerts and catches trends before they become crises.</p>
 <p>Every six months, check the UVB bulb date and look at the box for condensation. Condensation inside the electronics box can cause short circuits or corrosion, which might affect the ADC readings if it reaches the pins. The electrical limits section notes that XIAO pins are 3.3 V only, and moisture can bridge connections, leading to erratic voltage readings that no amount of software calibration can fix.</p>
 <h2 id="checklist">Checklist</h2>
-<ul><li><strong>Cup test:</strong> Place TDS probe and handheld pen in tank water; adjust <code>K</code> until server ppm matches pen.</li><li><strong>Standard option:</strong> Use 342 ppm solution if available for higher precision.</li><li><strong>Baseline set:</strong> Press <strong>Water changed</strong> in the app after a fresh water change to anchor alerts.</li><li><strong>Interval tweak:</strong> Set send interval to one minute during calibration, then revert to five minutes.</li><li><strong>Soak verification:</strong> Run 48 hours of data; check for ~288 rows per day and zero false alerts.</li><li><strong>Weekly rinse:</strong> Rinse TDS probe under tap water during every water change to prevent biofilm buildup.</li><li><strong>Drip loops:</strong> Verify all cables have U-shaped loops below the electronics box to prevent water ingress.</li></ul><p><a href="https://payhip.com/b/k0nzS">Go deeper: Smart Turtle Tank</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>The Trap of Choosing the Tool Before the Task</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/the-trap-of-choosing-the-tool-before-the-task/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/the-trap-of-choosing-the-tool-before-the-task/</guid>
-<pubDate>Fri, 27 Nov 2026 12:30:00 -0500</pubDate><description>Stop picking AI models first. Start by defining the job, then walk down the cheapest option list to find the right backend for your Android app.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>android</category><category>ai</category><category>architecture</category><category>ml-kit</category><category>decision-tree</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most new Android developers pick the tool before they define the job. They read about local language models or spend time getting a two-gigabyte model to load on their device, and then they use it to do something ML Kit's text recognizer would have handled in fifty milliseconds with no download at all. This is the trap. You assume that because a powerful model exists, you must use it. The result is an app that ships with massive downloads, drains battery, and fails on older devices, all for a feature that could have been solved with a simpler, bundled API.</p>
-<p>The second most common mistake is the opposite: building a feature entirely on Gemini Nano, testing it exclusively on a Pixel phone, and then shipping to a user base where most phones cannot run it. This creates a broken experience for the majority of your users because device support for advanced on-device AI is not universal.</p>
-<p>The fix is to start from the job and walk down a short list, choosing the cheapest option first. You must design your architecture to handle unavailability gracefully, treating missing backends as normal states rather than errors.</p>
-<h2 id="the-trap-picking-the-most-powerful-model-first">The trap: picking the most powerful model first</h2>
-<p>The temptation is to reach for the largest language model or the most complex runtime immediately. However, the book outlines five distinct options, arranged from simplest to most resource-intensive. You must evaluate them in this order and stop at the first one that fits your needs.</p>
-<ol><li><strong>ML Kit task APIs.</strong> These include text recognition, barcode scanning, face detection, image labeling, language identification, translation, smart reply, and more. Each is a narrow, well-tested model behind a small Kotlin API. Some ship inside your APK ("bundled"), while some are downloaded once through Google Play services ("unbundled"). There are no prompts, no tokens, and no model files for you to manage. If ML Kit has a feature for your job, it is almost always the right answer.</li><li><strong>Gemini Nano through the ML Kit GenAI APIs.</strong> This is Google's on-device language model, living inside AICore, an Android system service shared by every app. ML Kit wraps it in feature APIs like summarization, proofreading, rewriting, image description, and speech recognition, plus a general Prompt API. The catch is device support: only a published list of recent phones runs it.</li><li><strong>LiteRT with your own model.</strong> Formerly known as TensorFlow Lite, LiteRT runs your own <code>.tflite</code> model (classifier, detector, or embedding) on the CPU, GPU, or NPU if ML Kit does not offer it. MediaPipe Tasks sits on top of this runtime with ready-made wrappers for common jobs such as text embedding.</li><li><strong>LiteRT-LM with a small language model.</strong> This is Google's runtime for running language models like Gemma from a <code>.litertlm</code> file, replacing the maintenance-only MediaPipe LLM Inference API. It runs on almost any recent 64-bit phone, but the model file is hundreds of megabytes to a few gigabytes, and the user's RAM and battery pay for it.</li><li><strong>Your homelab server.</strong> Ollama on a computer at home exposes a simple HTTP API. Your app sends the conversation and streams the answer back. It can run models far larger than any phone can hold and costs the phone almost nothing, but it needs a network path to the server, and prompts leave the device.</li></ol>
-<h2 id="the-trap-ignoring-device-reach-and-availability">The trap: ignoring device reach and availability</h2>
-<p>Even if you choose Gemini Nano, you cannot assume every user has a compatible device. The book emphasizes that "Reach" means the share of your users who can use the feature, which depends entirely on your audience's hardware. You must compare options based on what matters: Reach, Privacy, Quality, and Cost.</p>
-<p>No single row wins everywhere in the comparison table provided in the chapter. This is why the best apps combine two paths: a small on-device path that always works and a bigger one when it is available. You cannot treat "no backend available" as an error dialog. It is a normal state on many phones. Instead, show the feature as "needs a download" or "connect a home server" with one button that fixes it, not a red banner.</p>
-<h2 id="the-fix-one-interface-several-backends">The fix: one interface, several backends</h2>
-<p>Whatever you pick today, you will add a second backend later. Gemini Nano reaches new phone families, smaller Gemma builds arrive, or users ask to point the app at their own server. Apps that put AI calls directly in their ViewModels end up rewriting their screens each time. Apps that put them behind one small interface simply add a class.</p>
-<p>You must define a single interface that your screen and ViewModel only know about. Each backend translates this interface into its own SDK. The code structure looks like this:</p>
-<pre><code>// The whole app talks to this, never to a specific SDK.
-interface TextGenerator {
-    /** A short, user-facing name: "On this phone", "Home server"... */
-    val label: String
-
-    /** Can this backend run right now on this device? */
-    suspend fun availability(): Availability
-
-    /** Streams the answer piece by piece. Cancel the collector to stop. */
-    fun generate(messages: List&lt;ChatMessage&gt;): Flow&lt;String&gt;
-}
-
-sealed interface Availability {
-    data object Ready : Availability
-    data class NeedsDownload(val bytes: Long?) : Availability
-    data class Unavailable(val reason: String) : Availability
-}
-
-data class ChatMessage(val role: Role, val text: String)
-enum class Role { System, User, Assistant }</code></pre>
-<p>Three implementations of <code>TextGenerator</code> appear in the book: one for Gemini Nano, one for LiteRT-LM, and one for Ollama. A chat screen can be built on top of this interface that works with any of them.</p>
-<h2 id="the-fix-runtime-backend-selection">The fix: runtime backend selection</h2>
-<p>You need a chooser that selects the best available backend at runtime. This chooser is deliberately boring: ask each backend whether it can run, in order of preference, and take the first that says yes. Keep the user in charge, so a person who prefers the home server can pin it.</p>
-<p>The implementation uses a list of ordered generators and checks for a pinned selection first, then falls back to the best available option:</p>
-<pre><code>class BackendChooser(private val ordered: List&lt;TextGenerator&gt;) {
-    suspend fun best(pinned: String? = null): TextGenerator? {
-        ordered.firstOrNull { it.label == pinned }?.let { p -&gt;
-            if (p.availability() is Availability.Ready) return p
-        }
-        return ordered.firstOrNull { it.availability() is Availability.Ready }
-    }
-}</code></pre>
-<p>The book provides a specific tip for ordering this list: order by privacy first, then quality. The recommended order is Gemini Nano, then your local LiteRT-LM model, then the home server. A user on a supported phone never sends a prompt anywhere, and everyone else still gets an answer.</p>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Start from the job and walk down the five options list: ML Kit task APIs, Gemini Nano, LiteRT, LiteRT-LM, or homelab server.</li><li>Stop at the first option that fits your needs; do not jump to a language model if ML Kit suffices.</li><li>Define a single <code>TextGenerator</code> interface with <code>label</code>, <code>availability()</code>, and <code>generate()</code> methods.</li><li>Implement <code>Availability</code> as a sealed interface with <code>Ready</code>, <code>NeedsDownload</code>, and <code>Unavailable</code> states.</li><li>Use a <code>BackendChooser</code> class to select the first backend that reports <code>Ready</code>.</li><li>Order backends by privacy first, then quality: Gemini Nano, local LiteRT-LM, home server.</li><li>Never show a red error banner for unavailable backends; offer a button to download or connect instead.</li><li>Design your UI to work with any backend implementation behind the single interface.</li></ul><p><a href="https://payhip.com/b/J9jlp">Go deeper: On-Device AI for Android</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li><strong>Cup test:</strong> Place TDS probe and handheld pen in tank water; adjust <code>K</code> until server ppm matches pen.</li><li><strong>Standard option:</strong> Use 342 ppm solution if available for higher precision.</li><li><strong>Baseline set:</strong> Press <strong>Water changed</strong> in the app after a fresh water change to anchor alerts.</li><li><strong>Interval tweak:</strong> Set send interval to one minute during calibration, then revert to five minutes.</li><li><strong>Soak verification:</strong> Run 48 hours of data; check for ~288 rows per day and zero false alerts.</li><li><strong>Weekly rinse:</strong> Rinse TDS probe under tap water during every water change to prevent biofilm buildup.</li><li><strong>Drip loops:</strong> Verify all cables have U-shaped loops below the electronics box to prevent water ingress.</li></ul><p><a href="https://payhip.com/b/k0nzS">Go deeper: Smart Turtle Tank</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
