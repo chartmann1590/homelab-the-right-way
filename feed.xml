@@ -1,9 +1,43 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link><atom:link href="https://chartmann1590.github.io/homelab-the-right-way/feed.xml" rel="self" type="application/rss+xml"/>
-<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Thu, 24 Dec 2026 12:30:00 -0500</lastBuildDate>
+<description>Practical homelab articles on Proxmox, OPNsense, Home Assistant, backups and DIY builds, based on the Homelab the Right Way ebooks. A new post every day.</description><language>en-us</language><lastBuildDate>Fri, 25 Dec 2026 12:30:00 -0500</lastBuildDate>
 <image><url>https://chartmann1590.github.io/homelab-the-right-way/assets/img/avatar.png</url><title>Homelab the Right Way</title><link>https://chartmann1590.github.io/homelab-the-right-way/</link></image>
-<item><title>Gemini Nano in your app: design for unavailable first</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/gemini-nano-in-your-app-design-for-unavailable-first/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/gemini-nano-in-your-app-design-for-unavailable-first/</guid>
+<item><title>Must Open a Port? Expose Exactly One Thing</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/must-open-a-port-expose-exactly-one-thing/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/must-open-a-port-expose-exactly-one-thing/</guid>
+<pubDate>Fri, 25 Dec 2026 12:30:00 -0500</pubDate><description>If something has to face the internet, forward only port 443 to the reverse proxy and expose only the one service that needs it. Here is the setup and the checks before you open anything.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>tailscale</category><category>reverse-proxy</category><category>port-forwarding</category><category>nginx-proxy-manager</category><category>remote-access</category><category>homelab</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Your photos are only useful if your phone can reach Immich from the grocery store. The popular way to get there is to forward port 443 on the router to the server, point a public domain at your home IP, and make every service reachable from the whole internet. It works on the first try, which is exactly why it's dangerous.</p>
+<p>Within hours your logs fill with bots trying <code>/admin</code>, <code>/wp-login.php</code> and every known exploit path. Your password vault is now one unpatched bug away from the open internet, and you'll find out about that bug from a news headline. The fix is not to avoid the internet entirely. It is to expose exactly one thing, and only when something genuinely has to face the public.</p>
+<h2 id="the-trap-forwarding-ports-to-everything">The trap: forwarding ports to everything</h2>
+<p>Opening a port feels like a single small step. Point a domain at your IP, forward 443, and now everything works from anywhere. The problem is that "everything works" means everything is reachable. Bots do not care which services you meant to share. They scan for open ports and try every known exploit path they know, and they will try.</p>
+<p>The book's answer is to keep the exposure surface as small as possible. Reach for a private network first. Forward a port only when a specific thing genuinely needs to be public, and when it does, forward only port 443 and only to the reverse proxy.</p>
+<h2 id="option-a-tailscale-the-default-that-opens-nothing">Option A: Tailscale, the default that opens nothing</h2>
+<p>Tailscale builds a private network between your devices. Your phone talks to your server as if it were at home, from anywhere, with no open ports on your router. For personal use it's free.</p>
+<p>Install it on the Docker VM and make it a subnet router, so every device on your tailnet can reach the whole home network, including the reverse proxy:</p>
+<pre><code>curl -fsSL https://tailscale.com/install.sh -o ts.sh
+sh ts.sh
+F=/etc/sysctl.d/99-tailscale.conf
+echo 'net.ipv4.ip_forward = 1' &gt; $F
+echo 'net.ipv6.conf.all.forwarding = 1' &gt;&gt; $F
+sysctl -p $F
+tailscale up --advertise-routes=192.168.10.0/24</code></pre>
+<p>Open the Tailscale admin console, find the machine, approve the advertised route under Edit route settings, and disable key expiry for this server so it doesn't drop off the tailnet in six months. Install the Tailscale app on your phone and laptop and log in with the same account.</p>
+<p>Running Tailscale in an unprivileged LXC instead? Tailscale's own docs give two Proxmox commands that pass the TUN device through; run them on the host, then restart the container:</p>
+<pre><code>pct set 143 --dev0 /dev/net/tun
+pct set 143 --features keyctl=1,nesting=1
+pct reboot 143</code></pre>
+<h2 id="option-b-a-reverse-proxy-for-real-https-names">Option B: a reverse proxy for real HTTPS names</h2>
+<p>Tailscale gets you to the network; a reverse proxy gives each service a proper name and a valid certificate: <code>photos.example.com</code>, <code>cloud.example.com</code>, <code>vault.example.com</code>. Vaultwarden needs real HTTPS anyway, and the Bitwarden and Immich apps are happiest with a trusted certificate. Nginx Proxy Manager works well; Caddy or Traefik are equally good.</p>
+<p>The pattern that keeps everything private:</p>
+<ol><li>Buy a domain (any registrar) and manage its DNS somewhere that supports the Let's Encrypt DNS challenge, such as Cloudflare. The DNS challenge proves you own the domain without opening any port.</li><li>In your public DNS, point <code>*.example.com</code> at the proxy's private address, for example <code>192.168.10.30</code>. Strangers can resolve the name but can't reach a private IP.</li><li>Request a wildcard certificate for <code>*.example.com</code> in the proxy with the DNS challenge.</li><li>Create a proxy host per service. Phones on your tailnet reach <code>192.168.10.30</code> through the subnet route, so the names work at home and away.</li></ol>
+<p>Some routers and DNS filters block public names that resolve to private addresses ("DNS rebinding protection"). If names don't resolve at home, add an exception for your domain in the router or your local DNS server.</p>
+<h2 id="when-you-do-need-to-open-a-port">When you do need to open a port</h2>
+<p>Family members who won't install anything still need to see the shared album link. If you must expose something, expose exactly one thing:</p>
+<ul><li>Forward only port 443, only to the reverse proxy.</li><li>Expose only the service that needs it (Immich shared links, say), on its own name.</li><li>Never expose Vaultwarden or the Nextcloud AIO admin interface. In Nginx Proxy Manager, attach an Access List to the vault host that allows only <code>192.168.10.0/24</code> and the Tailscale range <code>100.64.0.0/10</code>, and denies everything else.</li><li>Keep that one exposed app updated before anything else.</li></ul>
+<p>The book lays out the trade-off plainly: with Tailscale only, there are no open router ports and no exposure to internet bots, but family phones without apps can't reach anything. A port forward to the proxy on 443 makes it work for them, at the cost of exposing that one service to the internet. Start with Tailscale. Add the port forward only for the specific sharing case.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>Tailscale installed on the server as a subnet router; route approved</li><li>Key expiry disabled for the server node</li><li>Phone and laptop on the tailnet and tested away from home Wi-Fi</li><li>Wildcard certificate via DNS challenge; no port 80 opened for it</li><li>Vaultwarden reachable only from LAN and tailnet (access list)</li><li>If any port is forwarded, it's 443 to the proxy and nothing else</li></ul><p><a href="https://payhip.com/b/Ut72a">Go deeper: Self-Host Your Life</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Gemini Nano in your app: design for unavailable first</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/gemini-nano-in-your-app-design-for-unavailable-first/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/gemini-nano-in-your-app-design-for-unavailable-first/</guid>
 <pubDate>Thu, 24 Dec 2026 12:30:00 -0500</pubDate><description>Gemini Nano only runs on phones that appear on Google&#x27;s supported device list, so check status before every call and fall back to another backend. This covers the four states, the per-app quota, and the traps that bite on fresh devices.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>gemini-nano</category><category>android</category><category>ml-kit</category><category>on-device-ai</category><category>aicore</category><category>fallback</category>
@@ -1108,74 +1142,5 @@ done</code></pre>
 <h2 id="the-bundles">The bundles</h2>
 <ul><li><a href="https://payhip.com/b/aMB6c">Everything Bundle: all 23 ebooks, $89</a></li><li><a href="https://payhip.com/b/yVteh">Homelab Bundle: 14 ebooks, $59</a></li><li><a href="https://payhip.com/b/CFiT9">Android Bundle: 9 ebooks, $49</a></li></ul>
 <h2 id="how-to-use-the-code">How to use the code</h2>
-<p>Add any book or bundle to your cart on <a href="https://payhip.com/HomelabtheRightWay">the Payhip store</a>, and enter the code in the coupon box at checkout; the discount comes off before you pay. Every book is a PDF and EPUB, and every book has a free sample (the cover, the full table of contents and one complete chapter), so you can read a chapter before you buy.</p><p><a href="https://payhip.com/b/mJKnI">Go deeper: Homelab the Right Way</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>The Label Trap: Why Your Service Has No Endpoints</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/the-label-trap-why-your-service-has-no-endpoints/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/the-label-trap-why-your-service-has-no-endpoints/</guid>
-<pubDate>Mon, 30 Nov 2026 12:30:00 -0500</pubDate><description>Stop copying YAML blindly. Learn how Kubernetes objects chain together via labels and selectors, and use kubectl commands to debug the most common deployment failure.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>kubernetes</category><category>kubectl</category><category>debugging</category><category>labels</category><category>services</category><category>homelab</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most new homelab operators size their cluster for the apps they want to run today. That is the trap. A Deployment looks correct in a README, it applies without error, and the pod appears healthy. Nothing about it looks wrong until you try to reach the app from outside the cluster, and the request fails with no error anywhere obvious.</p>
-<p>The book <em>Kubernetes Without the Overwhelm</em> opens its first chapter with exactly this, under a heading that sums it up: <em>learn the chain</em>. This post covers the object chain behind every app, how labels connect them, and the exact <code>kubectl</code> commands to find where the link is missing.</p>
-<p>One caveat, straight from the book: this is general guidance for running apps in Kubernetes. Your specific application may require different resources or configurations, so check the documentation for that app, and ask a community forum if anything looks off.</p>
-<h2 id="the-rule-objects-point-by-name-or-label">The rule: objects point by name or label</h2>
-<p>The core idea of Kubernetes is that every object has exactly one job and points at the next one. You almost never create pods directly. You create a Deployment, and the Deployment creates a ReplicaSet, which creates pods. If a pod dies, or the node under it dies, the ReplicaSet notices the count is short and creates a replacement somewhere else. That is the control loop in its simplest form.</p>
-<p>The chain of objects behind one app works like this: a Deployment keeps a ReplicaSet at the right size, the ReplicaSet keeps pods running, a Service gives the pods one stable address by matching their labels, an Ingress maps a hostname to the Service, and a PersistentVolumeClaim asks for storage that the pod mounts.</p>
-<div class="table"><table><thead><tr><th>Object</th><th>Its one job</th></tr></thead><tbody><tr><td>Pod</td><td>One or more containers that share a network address and volumes; the unit the scheduler places</td></tr><tr><td>Deployment</td><td>Keeps N identical, replaceable pods running and rolls out new versions gradually</td></tr><tr><td>Service</td><td>A stable virtual IP and DNS name in front of a set of pods, chosen by labels</td></tr><tr><td>Ingress</td><td>Routes HTTP(S) by hostname and path to Services, through an ingress controller</td></tr></tbody></table></div>
-<h2 id="the-trap-waiting-for-the-pod-to-tell-you">The trap: waiting for the pod to tell you</h2>
-<p>The usual way people find out a Service is broken is that they get a connection refused error. The book's answer is to check the labels instead. Objects do not reference pods by name, because pod names change every time one is replaced. They use labels (key-value pairs on the object) and selectors (queries over labels).</p>
-<p>If the Service selector and the pod labels do not match exactly, the Service has no endpoints and every request fails. A typo in a label is the most common reason a freshly deployed app "does not work". The <code>app.kubernetes.io/name</code> key is one of the recommended labels in the Kubernetes documentation; any consistent scheme works, but use one scheme everywhere.</p>
-<p>You can see this chain in action with a simple test app. The book provides a complete example for the <code>traefik/whoami</code> image, which prints details of each request. Notice how the Deployment template sets the label, and the Service selector matches it exactly.</p>
-<pre><code>apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: whoami
-  namespace: whoami
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: whoami
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: whoami
-    spec:
-      containers:
-        - name: whoami
-          image: traefik/whoami
-          ports:
-            - containerPort: 80
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: whoami
-  namespace: whoami
-spec:
-  selector:
-    app.kubernetes.io/name: whoami
-  ports:
-    - port: 80
-      targetPort: 80</code></pre>
-<p>If you change the label in the Deployment but forget to update the Service, or vice versa, the chain breaks. The pod runs fine, but the Service has nothing to route to. You cannot fix this by restarting the pod; you must fix the YAML so the selector matches the label.</p>
-<h2 id="the-fix-follow-the-chain-with-kubectl">The fix: follow the chain with kubectl</h2>
-<p>You do not need to guess which object is failing. Kubernetes provides a small set of commands that answer almost every question about the state of your cluster. Once you see how they connect, the rest are variations on the same idea.</p>
-<p>Start by checking what is running and where it is ready. Use <code>get pods</code> with the <code>-n NS</code> flag to target the correct namespace. The book notes this answers: "What is running, where, and is it ready?".</p>
-<pre><code>kubectl get pods -n NS</code></pre>
-<p>If a pod is not running, or if you suspect the Service is not finding it, use <code>describe</code>. This command shows the events at the bottom of the output, which often contain the reason for failure. The book notes this answers: "Why is it not running?".</p>
-<pre><code>kubectl describe pod NAME -n NS</code></pre>
-<p>To see what your application is actually doing, check its logs. Use <code>--previous</code> if you suspect a crash loop and want to see the output from the last container instance before it restarted. The book notes this answers: "What did the app print?".</p>
-<pre><code>kubectl logs NAME -n NS</code></pre>
-<p>When you are editing files, never just apply them blindly. Run <code>diff</code> first to see exactly what changes will be made. This prevents accidental deletions or misconfigurations. The book advises: "Run it before every apply".</p>
-<pre><code>kubectl diff -f file.yaml</code></pre>
-<p>Once you are sure the YAML is correct, apply it. The API server works out what to change based on the desired state in your file. The book states this command creates or updates the objects in a file.</p>
-<pre><code>kubectl apply -f file.yaml</code></pre>
-<p>If you want to see all the objects for your app at once, use <code>get</code> with multiple resource types. This confirms that the Deployment, Service, and Ingress all exist in the correct namespace. The book provides this specific command to check the status of these four object types together.</p>
-<pre><code>kubectl get deploy,pods,svc,ingress -n whoami</code></pre>
-<h2 id="namespaces-keep-things-readable">Namespaces keep things readable</h2>
-<p>Namespaces split the cluster into named areas. The book recommends giving each of your apps its own namespace too. It keeps <code>kubectl get</code> output readable, lets you delete an app and everything with it in one command, and is the boundary NetworkPolicies and resource quotas work on.</p>
-<p>Create a namespace for your app before deploying anything else. Then run commands with the <code>-n</code> flag to target that specific area. You can also view every namespace in the cluster using the <code>-A</code> flag. The book provides these exact commands for managing namespaces.</p>
-<pre><code>kubectl create namespace whoami
-kubectl get pods -n whoami
-kubectl get pods -A          # every namespace</code></pre>
-<h2 id="checklist">Checklist</h2>
-<ul><li>[ ] Verify your Deployment template has a label under <code>metadata.labels</code>.</li><li>[ ] Verify your Service selector matches that label exactly under <code>spec.selector</code>.</li><li>[ ] Run <code>kubectl get pods -n NS</code> to confirm pods are in the Ready state.</li><li>[ ] Run <code>kubectl describe pod NAME -n NS</code> if a pod is stuck in Pending or Error.</li><li>[ ] Run <code>kubectl logs NAME -n NS</code> to check application output for clues.</li><li>[ ] Use <code>kubectl diff -f file.yaml</code> before applying any new configuration.</li><li>[ ] Apply changes with <code>kubectl apply -f file.yaml</code> rather than imperative commands.</li><li>[ ] Keep your YAML files in version control, not just in your terminal history.</li></ul><p><a href="https://payhip.com/b/uyY03">Go deeper: Kubernetes Without the Overwhelm</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<p>Add any book or bundle to your cart on <a href="https://payhip.com/HomelabtheRightWay">the Payhip store</a>, and enter the code in the coupon box at checkout; the discount comes off before you pay. Every book is a PDF and EPUB, and every book has a free sample (the cover, the full table of contents and one complete chapter), so you can read a chapter before you buy.</p><p><a href="https://payhip.com/b/mJKnI">Go deeper: Homelab the Right Way</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
