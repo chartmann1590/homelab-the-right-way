@@ -18,7 +18,108 @@
 <p>Podcast apps: add either feed — RedCircle or https://podcast.charleshartmann.com/@homelabtherightway/feed.xml</p>
 <h2 id="links">Links</h2>
 <ul><li>The book: <a href="https://payhip.com/HomelabtheRightWay">the ebooks, with free sample chapters</a></li><li><a href="https://homelab-the-right-way.printful.me/">Merch</a></li><li><a href="https://chartmann1590.github.io/homelab-the-right-way/newsletter/">The free weekly email</a></li><li><a href="https://www.youtube.com/@HomelabTheRightWay">YouTube</a></li><li>App spot: MeshTalk, search its name on Google Play</li></ul>
-<p>As an Amazon Associate the show earns from qualifying purchases.</p><p><a href="https://payhip.com/b/YcoD4">Go deeper: Pass Google Play Review</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>What PBS Does That Plain vzdump Can&#x27;t</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/what-pbs-does-that-plain-vzdump-can-t/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/what-pbs-does-that-plain-vzdump-can-t/</guid>
+<p>As an Amazon Associate the show earns from qualifying purchases.</p><p><a href="https://payhip.com/b/YcoD4">Go deeper: Pass Google Play Review</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Guest Mode and House Mode: The Helpers That Unclutter Automations</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/guest-mode-and-house-mode-the-helpers-that-unclutter/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/guest-mode-and-house-mode-the-helpers-that-unclutter/</guid>
+<pubDate>Sun, 27 Dec 2026 12:30:00 -0500</pubDate><description>Night mode is written six different ways across your automations. Put it in one helper instead, and let everything else read it.</description>
+<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
+<category>helpers</category><category>input_select</category><category>input_boolean</category><category>template sensors</category><category>blueprints</category><category>automations</category>
+<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Logic smeared across automations is the trap that bites slowly. Night mode is "the bedroom light has been off for an hour and it is after ten", written slightly differently in six places. Guest mode is a disabled automation someone forgets to re-enable. A "is anyone home" check that reads two phones in one automation and three in another. Every change is a hunt through automations to find which ones encode the fact you are trying to change.</p>
+<p>The fix is to put the house's state somewhere that remembers it: helpers. Automations write helpers when something happens, and everything else reads helpers in conditions. The helper is the single place the fact lives, so changing what Night means is one place, not six.</p>
+<h2 id="the-trap-night-mode-written-six-different-ways">The trap: night mode written six different ways</h2>
+<p>The usual shape is that each automation works out the time of day from side effects it can see: a light state, a time trigger, maybe a phone's location. None of those automations is wrong on its own, but they disagree, and the house drifts into a state nobody designed.</p>
+<p>The fix is a dropdown helper that holds one of a fixed set of values. Create it under Settings, then Devices &amp; services, then Helpers, then Create helper, and pick Dropdown. The entity becomes <code>input_select.house_mode</code>, and the options are whatever your house uses: Home, Away, Night, Vacation.</p>
+<p>One automation sets it. Here is the set-Night automation from the book:</p>
+<pre><code>  alias: House mode - set Night
+  triggers:
+    - trigger: time
+      at: input_datetime.night_starts
+    - trigger: state
+      entity_id: input_boolean.goodnight
+      to: "on"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.guest_mode
+      state: "off"
+  actions:
+    - action: input_select.select_option
+      target: { entity_id: input_select.house_mode }
+      data: { option: Night }
+    - action: input_boolean.turn_off
+      target: { entity_id: input_boolean.goodnight }</code></pre>
+<p>The goodnight toggle is a button on the bedroom dashboard; the automation resets it so it is ready for tomorrow. Every other automation only asks <code>input_select.house_mode</code> what time of day it is, in human terms, instead of working it out for itself.</p>
+<h2 id="the-trap-guest-mode-is-a-disabled-automation">The trap: guest mode is a disabled automation</h2>
+<p>Guest mode is often "an automation someone turns off and forgets to turn back on". That is not a state, it is an accident waiting to happen.</p>
+<p>Make it a toggle helper instead. Under Helpers, pick Toggle, and the entity becomes <code>input_boolean.guest_mode</code>. Any yes/no the house should remember belongs in a toggle: guest mode, vacation, "dog fed".</p>
+<p>The toggle is then read in conditions, as in the set-Night automation above, where the automation refuses to switch the house to Night while guest mode is on. Because the helper is visible on the dashboard, turning guest mode on and off is one tap, and nothing silently stays disabled.</p>
+<p>The other helpers worth knowing for this pattern: Timer (<code>timer.hallway_light</code>) for countdowns the automation owns, where finishing a timer is itself a trigger; Date and/or time (<code>input_datetime.wake_time</code>) for a time the family can change from the dashboard; Number (<code>input_number.night_brightness</code>) for a tunable without editing YAML; Schedule (<code>schedule.quiet_hours</code>) for a weekly on/off grid editable in the UI; Group (<code>light.downstairs</code>) for several entities as one, where state is on if any member is on; and Threshold (<code>binary_sensor.office_too_warm</code>) for turning a number into on/off with hysteresis.</p>
+<h2 id="the-trap-is-anyone-home-checked-twice">The trap: "is anyone home" checked twice</h2>
+<p>A presence check that reads two phones in one automation and three in another is the same problem in a different costume. Compute it once.</p>
+<p>A template sensor is an entity whose value is a Jinja expression over other entities. Recent releases let you create them in the UI under Helpers, then Template, but YAML is clearer to keep in version control:</p>
+<pre><code>  # configuration.yaml (or a file included from it)
+  template:
+    - binary_sensor:
+        - name: "Anyone Home"
+          unique_id: anyone_home
+          state: &gt;
+            {{ is_state('person.charles', 'home') or is_state('person.jessica',
+  'home') }}
+    - sensor:
+        - name: "Lowest Battery"
+          unique_id: lowest_battery
+          unit_of_measurement: "%"
+          state: &gt;
+            {{ states.sensor
+               | selectattr('attributes.device_class', 'eq', 'battery')
+               | map(attribute='state') | map('int', 100) | min }}
+    - binary_sensor:
+        - name: "Windows Open"
+          unique_id: windows_open
+          device_class: window
+          state: &gt;
+            {{ expand(label_entities('window'))
+               | selectattr('state', 'eq', 'on') | list | count &gt; 0 }}</code></pre>
+<p>Three habits keep templates from becoming the new mess. Always set <code>unique_id</code>, because without it the entity cannot be renamed, given an area, or managed from the UI. Test in Developer tools, then Template before saving, since it renders live and shows errors. And default the inputs: <code>int(100)</code> gives a sensor with an unknown state a harmless value instead of breaking the whole template, and <code>states('sensor.x') | float(0)</code> is the same idea for numbers.</p>
+<p>One warning: a template that references <code>states.sensor</code> (every sensor) re-renders on every sensor change in the house. That is fine for one or two such sensors and a problem for twenty. Where you can, list the entities explicitly or use a label, so the template only updates when they do.</p>
+<h2 id="the-trap-the-same-automation-copied-into-every-room">The trap: the same automation copied into every room</h2>
+<p>When the third copy of an automation appears, it should become a blueprint: an automation with blanks that you fill in per room in the UI, all sharing one tested body. Fix the body, every room is fixed.</p>
+<pre><code>  # blueprints/automation/charles/motion_light.yaml
+  blueprint:
+    name: Motion light with timeout
+    description: Turn a light on with motion and off after it stops, restart safe
+    domain: automation
+    input:
+      motion_sensor:
+        name: Motion sensor
+        selector:
+          entity: { domain: binary_sensor, device_class: motion }
+      target_light:
+        name: Light
+        selector:
+          target: { entity: { domain: light } }
+      off_delay:
+        name: Off delay
+        default: 120
+        selector:
+          number: { min: 10, max: 3600, unit_of_measurement: seconds }
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: !input motion_sensor
+      to: "on"
+  actions:
+    - action: light.turn_on
+      target: !input target_light
+    - wait_for_trigger:
+        - trigger: state
+          entity_id: !input motion_sensor
+          to: "off"
+    - delay:
+        seconds: !input off_delay
+    - action: light.turn_off
+      target: !input target_light</code></pre>
+<p>Put the file under <code>blueprints/automation//</code>, reload blueprints under Settings, then Automations &amp; Scenes, then Blueprints, three-dot menu, Reload, then Create automation, pick the blueprint, and fill the three blanks. When not to: a one-off, where the blueprint's indirection costs more than it saves.</p>
+<p>Two more tools round this out. A script is an action list with no trigger, callable from automations, dashboards or a voice assistant (<code>script.movie_time</code>); use one when several automations need the same action list. A scene is a snapshot of entity states (<code>scene.reading</code>), and <code>scene.create</code> can capture the current state before an automation changes things, so a "restore what it was" is one action.</p>
+<h2 id="checklist">Checklist</h2>
+<ul><li>House mode and guest mode exist as helpers; automations read them instead of inferring them</li><li>Any automation that "remembers" uses a helper, not a condition on a side effect</li><li>Template sensors have <code>unique_id</code>, defaults on every input, and were tested in Developer tools</li><li>No template loops over every entity in the house unless it has to</li><li>Any automation copied three times is now a blueprint</li><li>Shared action lists live in scripts</li></ul><p><a href="https://payhip.com/b/eHgh0">Go deeper: Automations That Just Work</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>What PBS Does That Plain vzdump Can&#x27;t</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/what-pbs-does-that-plain-vzdump-can-t/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/what-pbs-does-that-plain-vzdump-can-t/</guid>
 <pubDate>Sat, 26 Dec 2026 12:30:00 -0500</pubDate><description>vzdump copies the whole guest every night. Proxmox Backup Server splits disks into deduplicated chunks, ships only what changed, verifies them, and restores individual files. Here is the setup and the traps.</description>
 <enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
 <category>proxmox backup server</category><category>pbs</category><category>backups</category><category>deduplication</category><category>incremental</category><category>disaster recovery</category>
@@ -1103,64 +1204,5 @@ curl -sI -m 5 https://example.com | head -1
 nslookup example.com 192.168.30.1</code></pre>
 <p>Then write the results down. Chapter 8 turns this into a test card you rerun after every change. This ensures your IoT devices can update their firmware and time, but cannot scan your NAS or access your admin panel.</p>
 <h2 id="checklist-rules">Checklist: rules</h2>
-<ul><li>Aliases created before rules, including IPv6 private ranges</li><li>Each zone follows the pattern: firewall services, exceptions, block private, internet</li><li>IoT block rule logged during the first week</li><li>Trusted cannot reach management except from ADMIN_HOSTS</li><li>Home Assistant is the only server that can reach IoT</li><li>Every rule has a "why" description</li><li>Tests from each zone written down and passing</li></ul><p><a href="https://payhip.com/b/k6WMS">Go deeper: Lock Down Your Home Network</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item><item><title>Reach Your Home AI Server from Android with Ollama and Tailscale</title><link>https://chartmann1590.github.io/homelab-the-right-way/posts/reach-your-home-ai-server-from-android-with-ollama-and/</link><guid isPermaLink="true">https://chartmann1590.github.io/homelab-the-right-way/posts/reach-your-home-ai-server-from-android-with-ollama-and/</guid>
-<pubDate>Wed, 02 Dec 2026 12:30:00 -0500</pubDate><description>Most developers assume that because their phone and server sit on the same Wi-Fi, connectivity is automatic.</description>
-<enclosure url="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" type="image/jpeg" length="0"/>
-<category>homelab</category>
-<content:encoded><![CDATA[<p><img src="https://chartmann1590.github.io/homelab-the-right-way/assets/img/og.jpg" alt=""></p><p>Most developers assume that because their phone and server sit on the same Wi-Fi, connectivity is automatic. That is the trap. Ollama binds to 127.0.0.1 by default, meaning only programs running directly on the server itself can reach it. If you do not explicitly configure the host binding, your Android app will fail to connect, leaving you with a powerful local GPU that remains invisible to your phone.</p>
-<p>The book opens its homelab chapter with this exact configuration hurdle: Ollama’s FAQ is clear about the default binding. You have two good ways to let the phone in. One option binds to the network interface; the other keeps Ollama on localhost and lets Tailscale Serve front it. This post covers the setup rules, how to prove connectivity with curl, and the Kotlin backend needed to stream replies into your app.</p>
-<p>One caveat, straight from the book: the Ollama API needs no key. The documentation examples are plain curl calls with no credentials. Anyone who can reach port 11434 can use your models and your GPU, and can pull or delete models through the same API. Never forward that port on your router to the internet. Use the LAN at home and Tailscale away from it.</p>
-<h2 id="the-trap-assuming-localhost-is-reachable">The trap: assuming localhost is reachable</h2>
-<p>The usual way people find out their setup is broken is that the app throws a connection refused error. The book’s answer is to make the server reachable on purpose. You have two distinct paths depending on whether you are at home or away.</p>
-<p>Option A is to bind to the network. On Linux, where Ollama runs as a systemd service, the FAQ’s method uses an override file. You run the following commands:</p>
-<pre><code>sudo systemctl edit ollama.service
-# add these two lines in the editor, then save:
-#   [Service]
-#   Environment="OLLAMA_HOST=0.0.0.0:11434"
-sudo systemctl daemon-reload
-sudo systemctl restart ollama</code></pre>
-<p>Now any device that can reach the server’s address can use the API. On a home network, this means every device on that network.</p>
-<p>Option B is to keep Ollama on localhost and let Tailscale Serve front it. Tailscale Serve proxies a local port to other devices in your tailnet over HTTPS. Its documentation shows the pattern with a web server on 127.0.0.1:3000; the same works for Ollama’s port. On the Ollama server, you run:</p>
-<pre><code># On the Ollama server (Tailscale installed, HTTPS enabled)
-tailscale serve 11434
-# Serve prints the URL, for example https://ollama-box.your-tailnet.ts.net</code></pre>
-<p>Ollama never listens on the LAN at all. The phone connects with a real certificate, and only devices in your tailnet can reach it. Tailscale issues those certificates for your tailnet’s ts.net name.</p>
-<h2 id="the-trap-ignoring-android-s-cleartext-restrictions">The trap: ignoring Android’s cleartext restrictions</h2>
-<p>Even if the server is reachable, your app may still fail to connect. Since Android 9 (API level 28), cleartext HTTP is disabled by default. A plain ` request from an app targeting a current API level fails until you opt in. You have three choices here, and the book advises picking the narrowest rule that works.</p>
-<p>The best option is HTTPS. With Tailscale Serve in front, the URL is ` and no configuration is needed.</p>
-<p>If you stick with LAN HTTP, allow cleartext only for known hosts. If your app talks to a fixed address, configure it like this:</p>
-<pre><code>&lt;!-- res/xml/network_security_config.xml --&gt;
-&lt;network-security-config&gt;
-    &lt;base-config cleartextTrafficPermitted="false" /&gt;
-    &lt;domain-config cleartextTrafficPermitted="true"&gt;
-        &lt;domain includeSubdomains="false"&gt;ollama.home.arpa&lt;/domain&gt;
-    &lt;/domain-config&gt;
-&lt;/network-security-config&gt;
-
-&lt;!-- AndroidManifest.xml --&gt;
-&lt;application
-    android:networkSecurityConfig="@xml/network_security_config"
-    ... &gt;</code></pre>
-<p>When users type any address, a general client cannot know the server’s address at build time. In that case, <code>ollama-android-client</code> allows cleartext in <code>base-config</code>. The documentation calls this configuration insecure and says to avoid it whenever possible. If your app needs it, keep it, say so in your privacy policy, and nudge users toward HTTPS in your setup screen.</p>
-<h2 id="the-trap-treating-the-stream-as-a-single-response">The trap: treating the stream as a single response</h2>
-<p>Ollama’s <code>/api/chat</code> is a streaming endpoint by default. The reply arrives as a series of JSON objects, one per line. If you treat the response as a single block, you will either hang waiting for an end-of-stream marker that never comes in the way you expect, or you will miss the final statistics.</p>
-<p>Each line is a complete JSON object with a message containing the next piece of content and <code>"done": false</code>. The final object has <code>"done": true</code> and adds statistics such as <code>total_duration</code>, <code>eval_count</code> (tokens generated), and <code>eval_duration</code> (nanoseconds). Thinking-capable models also send a <code>thinking</code> field alongside content. If something goes wrong after the stream has started, the errors page says the server sends an object with an <code>error</code> field in the same stream. The HTTP status stays 200 because the response has already begun.</p>
-<p>You must prove connectivity before writing Kotlin code. From a laptop on the same network or tailnet, list the models and send one chat:</p>
-<pre><code>curl http://192.168.1.50:11434/api/tags
-curl http://192.168.1.50:11434/api/chat -d '{
-  "model": "gemma3",
-  "messages": [{ "role": "user", "content": "Say hi in five words." }]
-}'</code></pre>
-<p>Pull the model first on the server (<code>ollama pull </code>) if it is not in the tags list. The model names here are examples; use the ones your server has.</p>
-<h2 id="the-trap-underestimating-startup-latency">The trap: underestimating startup latency</h2>
-<p>A server that has to load a large model into GPU memory before the first token can take a while to say anything. OkHttp’s default read timeout is too short for that. If you do not adjust timeouts, your app will time out during the initial generation phase, even if subsequent tokens arrive quickly.</p>
-<p><code>ollama-android-client</code> builds a per-request client from a user setting (<code>requestTimeoutSeconds</code> in its <code>UiPreferences</code>) in <code>data/api/OllamaStreamingService.kt</code>:</p>
-<pre><code>val client = okHttpClient.newBuilder()
-    .connectTimeout(timeoutSecs, TimeUnit.SECONDS)
-    .readTimeout(timeoutSecs, TimeUnit.SECONDS)
-    .writeTimeout(timeoutSecs, TimeUnit.SECONDS)
-    .build()</code></pre>
-<p><code>newBuilder()</code> shares the connection pool and dispatcher with the original client, so this is cheap. Expose the timeout in settings; users with slow first loads will thank you. Note that Ollama keeps a model in memory for a while after a request (the API reference gives a default <code>keep_alive</code> of five minutes) so the next message starts fast. The <code>keep_alive</code> field on <code>/api/chat</code> changes that per request, and the <code>OLLAMA_KEEP_ALIVE</code> environment variable changes the server default.</p>
-<h2 id="checklist">Checklist</h2>
-<ul><li>Override Ollama’s systemd service to bind <code>0.0.0.0:11434</code> or use Tailscale Serve for HTTPS.</li><li>Verify connectivity with `curl before touching Android code.</li><li>Configure <code>network_security_config.xml</code> to permit cleartext only for known LAN hosts, or prefer HTTPS via Tailscale.</li><li>Parse the streaming <code>/api/chat</code> response line by line, checking for <code>"done": true</code> and <code>"error"</code> fields.</li><li>Set OkHttp timeouts (<code>connectTimeout</code>, <code>readTimeout</code>, <code>writeTimeout</code>) to accommodate slow GPU model loading.</li><li>Normalize user input URLs to strip <code>/api/</code> paths and ensure a trailing slash before passing them to Retrofit.</li><li>Check availability via <code>/api/tags</code> on the first run, suggesting <code>ollama pull </code> if the model is missing.</li></ul><p><a href="https://payhip.com/b/J9jlp">Go deeper: On-Device AI for Android</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
+<ul><li>Aliases created before rules, including IPv6 private ranges</li><li>Each zone follows the pattern: firewall services, exceptions, block private, internet</li><li>IoT block rule logged during the first week</li><li>Trusted cannot reach management except from ADMIN_HOSTS</li><li>Home Assistant is the only server that can reach IoT</li><li>Every rule has a "why" description</li><li>Tests from each zone written down and passing</li></ul><p><a href="https://payhip.com/b/k6WMS">Go deeper: Lock Down Your Home Network</a> · <a href="https://payhip.com/b/aMB6c">Everything Bundle: all 28 ebooks for $29 (was $89)</a></p>]]></content:encoded></item>
 </channel></rss>
